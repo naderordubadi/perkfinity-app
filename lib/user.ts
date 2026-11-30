@@ -35,6 +35,7 @@ export const clearUserSession = () => {
     localStorage.removeItem('pf_user_data');
     localStorage.removeItem('pf_setup_complete');
     localStorage.removeItem('pending_qr');
+    localStorage.removeItem('pending_qr_at');
     localStorage.removeItem('pending_offers');
     localStorage.removeItem('active_token_cache');
     localStorage.removeItem('pending_cancel');

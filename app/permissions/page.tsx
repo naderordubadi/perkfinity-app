@@ -174,6 +174,7 @@ export default function PermissionsPage() {
       // Clear any stale pending_qr — first-time users will scan the
       // physical QR again on the Scan page (required for camera disclaimer).
       localStorage.removeItem('pending_qr');
+      localStorage.removeItem('pending_qr_at');
 
       if (isFirstTime) {
         router.push('/scan'); // New user → camera disclaimer → scan QR

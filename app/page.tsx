@@ -4,6 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { fetchApi } from "@/lib/api";
+import {
+  PendingOfferItem,
+  clearAllPendingOffers,
+  readAndPrunePendingOffers,
+  readValidPendingQr,
+  restoreCancelledPendingOffer,
+} from "@/lib/pendingOffers";
 import { getUserData } from "@/lib/user";
 import { getPostLoginRoute } from "@/lib/postLoginRoute";
 import { getMerchantInitials } from "@/lib/utils";
@@ -256,9 +263,10 @@ export default function Home() {
   const isLight = resolvedTheme === 'light';
   const [mounted, setMounted] = useState(false);
   const [pendingQr, setPendingQr] = useState<string | null>(null);
-  const [pendingOffers, setPendingOffers] = useState<Array<{ campaign_id: string; merchant_name: string; title: string; qr_code: string }>>([]);
+  const [pendingOffers, setPendingOffers] = useState<PendingOfferItem[]>([]);
   const [isLoggedIn, setIsLoggedIn] = useState(false);
   const [merchants, setMerchants] = useState<Merchant[]>([]);
+  const rawMerchantsRef = useRef<Merchant[]>([]);
   const [platform, setPlatform] = useState<'ios' | 'android' | 'web'>('ios');
   const [joinModal, setJoinModal] = useState<Merchant | null>(null);
   const [joinState, setJoinState] = useState<'confirm' | 'loading' | 'success' | 'error'>('confirm');
@@ -284,6 +292,7 @@ export default function Home() {
   const [hoveredMerchantId, setHoveredMerchantId] = useState<string | null>(null);
   const [sponsoredMerchants, setSponsoredMerchants] = useState<Merchant[]>([]);
   const [currentSlide, setCurrentSlide] = useState(0);
+  const [failedBannerLogoUrl, setFailedBannerLogoUrl] = useState<string | null>(null);
 
   const requestUserGps = async (promptIfNeeded = false) => {
     try {
@@ -397,6 +406,32 @@ export default function Home() {
     };
   }, []);
 
+  const sortInitialMerchants = (data: Merchant[], activeQrCode: string | null, userZip: string | null): Merchant[] => {
+    return [...data].sort((a, b) => {
+      const aIsScanned = activeQrCode && a.qr_code === activeQrCode ? 1 : 0;
+      const bIsScanned = activeQrCode && b.qr_code === activeQrCode ? 1 : 0;
+      if (aIsScanned !== bIsScanned) return bIsScanned - aIsScanned;
+      const aHasOffer = (a.offer_count ?? 0) > 0 ? 1 : 0;
+      const bHasOffer = (b.offer_count ?? 0) > 0 ? 1 : 0;
+      if (aHasOffer !== bHasOffer) return bHasOffer - aHasOffer;
+      const aZipMatch = userZip && a.zip_code === userZip ? 1 : 0;
+      const bZipMatch = userZip && b.zip_code === userZip ? 1 : 0;
+      return bZipMatch - aZipMatch;
+    });
+  };
+
+  const handleDismissPendingOffers = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    clearAllPendingOffers();
+    setPendingOffers([]);
+    setPendingQr(null);
+    if (rawMerchantsRef.current.length > 0) {
+      const userDataRaw = localStorage.getItem('pf_user_data');
+      const userZip = userDataRaw ? (JSON.parse(userDataRaw)?.zip_code || null) : null;
+      setMerchants(sortInitialMerchants(rawMerchantsRef.current, null, userZip));
+    }
+  };
+
   const toggleFilter = (key: string) => {
     if (key === 'all') { setActiveFilters(new Set()); return; }
     setActiveFilters(prev => {
@@ -437,8 +472,6 @@ export default function Home() {
       }
       // ─────────────────────────────────────────────────────────────────
 
-      const qr = localStorage.getItem('pending_qr');
-      if (qr) setPendingQr(qr);
       setIsLoggedIn(!!token);
       requestUserGps(false);
 
@@ -449,26 +482,25 @@ export default function Home() {
           const userToken = localStorage.getItem('pf_user_token');
           if (pc.campaign_id && userToken) {
             fetchApi(`/campaigns/${pc.campaign_id}/cancel-activation`, { method: 'POST' }).catch(() => {});
-            const offers = JSON.parse(localStorage.getItem('pending_offers') || '[]');
-            if (!offers.some((o: { campaign_id: string }) => o.campaign_id === pc.campaign_id)) {
-              offers.push({ campaign_id: pc.campaign_id, merchant_name: pc.merchant_name, title: pc.title, qr_code: pc.qr_code });
-              localStorage.setItem('pending_offers', JSON.stringify(offers));
-            }
+            restoreCancelledPendingOffer({
+              campaign_id: pc.campaign_id,
+              merchant_name: pc.merchant_name,
+              logo_url: pc.logo_url ?? null,
+              title: pc.title,
+              qr_code: pc.qr_code,
+              end_at: pc.end_at ?? null,
+              scanned_at: pc.scanned_at ?? null,
+            });
           }
         } catch { /* ignore */ }
         localStorage.removeItem('pending_cancel');
       }
 
-      try {
-        const stored = JSON.parse(localStorage.getItem('pending_offers') || '[]');
-        const validStored = stored.filter((o: any) => !o.end_at || new Date(o.end_at) > new Date());
-        if (validStored.length !== stored.length) {
-          localStorage.setItem('pending_offers', JSON.stringify(validStored));
-        }
-        setPendingOffers(validStored);
-      } catch { setPendingOffers([]); }
+      const validStored = readAndPrunePendingOffers();
+      setPendingOffers(validStored);
 
-      const pendingQrCode = localStorage.getItem('pending_qr');
+      const pendingQrCode = readValidPendingQr();
+      setPendingQr(pendingQrCode);
       const userData = localStorage.getItem('pf_user_data');
       const userZip = userData ? JSON.parse(userData).zip_code || null : null;
 
@@ -476,18 +508,9 @@ export default function Home() {
         .then(json => {
           if (json.success && json.data) {
             const data: Merchant[] = json.data;
-            const sorted = [...data].sort((a, b) => {
-              const aIsScanned = a.qr_code === pendingQrCode ? 1 : 0;
-              const bIsScanned = b.qr_code === pendingQrCode ? 1 : 0;
-              if (aIsScanned !== bIsScanned) return bIsScanned - aIsScanned;
-              const aHasOffer = (a.offer_count ?? 0) > 0 ? 1 : 0;
-              const bHasOffer = (b.offer_count ?? 0) > 0 ? 1 : 0;
-              if (aHasOffer !== bHasOffer) return bHasOffer - aHasOffer;
-              const aZipMatch = userZip && a.zip_code === userZip ? 1 : 0;
-              const bZipMatch = userZip && b.zip_code === userZip ? 1 : 0;
-              return bZipMatch - aZipMatch;
-            });
-            setMerchants(sorted);
+            rawMerchantsRef.current = data;
+            const currentValidQr = readValidPendingQr();
+            setMerchants(sortInitialMerchants(data, currentValidQr, userZip));
           }
         })
         .catch(e => console.error("Failed to load merchants", e));
@@ -502,6 +525,54 @@ export default function Home() {
     };
     init();
   }, []);
+
+  // Auto-prune pending offers & pinned QR on foreground resume or 60s tick once 6h expires
+  useEffect(() => {
+    if (pendingOffers.length === 0 && !pendingQr) return;
+
+    const syncPendingTtl = () => {
+      const freshOffers = readAndPrunePendingOffers();
+      const freshQr = readValidPendingQr();
+      if (freshOffers.length !== pendingOffers.length) {
+        setPendingOffers(freshOffers);
+      }
+      if (freshQr !== pendingQr) {
+        setPendingQr(freshQr);
+        if (!freshQr && rawMerchantsRef.current.length > 0) {
+          const userDataRaw = localStorage.getItem('pf_user_data');
+          const userZip = userDataRaw ? (JSON.parse(userDataRaw)?.zip_code || null) : null;
+          setMerchants(sortInitialMerchants(rawMerchantsRef.current, null, userZip));
+        }
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncPendingTtl();
+    };
+    window.addEventListener('focus', syncPendingTtl);
+    document.addEventListener('visibilitychange', onVisibility);
+    const interval = setInterval(syncPendingTtl, 60000);
+
+    let removeAppListener: (() => void) | null = null;
+    import('@capacitor/core')
+      .then(async ({ Capacitor }) => {
+        if (Capacitor.isNativePlatform()) {
+          const { App } = await import('@capacitor/app');
+          const handle = await App.addListener('appStateChange', (state) => {
+            if (state.isActive) syncPendingTtl();
+          });
+          removeAppListener = () => handle.remove();
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      window.removeEventListener('focus', syncPendingTtl);
+      document.removeEventListener('visibilitychange', onVisibility);
+      clearInterval(interval);
+      if (removeAppListener) removeAppListener();
+    };
+  }, [pendingOffers.length, pendingQr]);
 
   const showTopCarousel = viewMode === 'list' || (viewMode === 'map' && isWideViewport && !isMapExpanded);
 
@@ -854,35 +925,97 @@ export default function Home() {
 
 
       {/* Pending Offers Banner */}
-      {showTopCarousel && isLoggedIn && pendingOffers.length > 0 && (
-        <div style={{ padding: '0 1.5rem', marginTop: '0px', marginBottom: '1.5rem' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
-            <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: isLight ? '#0F172A' : 'var(--text-main)' }}>Available Perks</h3>
-            <span style={{ fontSize: '0.78rem', color: isLight ? '#B45309' : '#FDE68A', fontWeight: 700 }}>{pendingOffers.length} Pending</span>
-          </div>
-          <div onClick={() => router.push('/activate/')} style={{ cursor: 'pointer' }}>
-            <div style={{
-              background: isLight ? 'linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%)' : 'linear-gradient(135deg, rgba(251,191,36,0.15) 0%, rgba(245,158,11,0.2) 100%)',
-              border: isLight ? '1px solid #F59E0B' : '1px solid rgba(251,191,36,0.35)',
-              borderRadius: '20px',
-              padding: '1rem',
-              display: 'flex',
-              alignItems: 'center',
-              gap: '1rem',
-              boxShadow: isLight ? '0 4px 16px rgba(245,158,11,0.15)' : '0 4px 20px rgba(251,191,36,0.1)'
-            }}>
-              <div style={{ width: '44px', height: '44px', borderRadius: '12px', background: isLight ? '#F59E0B' : 'rgba(251,191,36,0.2)', border: isLight ? '1px solid #D97706' : '1px solid rgba(251,191,36,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <IconGift size={24} color={isLight ? '#FFFFFF' : '#FDE68A'} />
+      {showTopCarousel && isLoggedIn && pendingOffers.length > 0 && (() => {
+        const primaryPending = pendingOffers[0];
+        const matchedBannerMerchant = primaryPending
+          ? merchants.find(
+              (m) =>
+                (primaryPending.qr_code && m.qr_code === primaryPending.qr_code) ||
+                (primaryPending.merchant_name && m.merchant_name === primaryPending.merchant_name)
+            )
+          : undefined;
+        const resolvedBannerLogoUrl = primaryPending?.logo_url || matchedBannerMerchant?.logo_url || null;
+        const showBannerLogo = !!resolvedBannerLogoUrl && failedBannerLogoUrl !== resolvedBannerLogoUrl;
+
+        return (
+          <div style={{ padding: '0 1.5rem', marginTop: '0px', marginBottom: '1.5rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
+              <h3 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: isLight ? '#0F172A' : 'var(--text-main)' }}>Available Perks</h3>
+              <span style={{ fontSize: '0.78rem', color: isLight ? '#B45309' : '#FDE68A', fontWeight: 700 }}>{pendingOffers.length} Pending</span>
+            </div>
+            <div onClick={() => router.push('/activate/')} style={{ cursor: 'pointer' }}>
+              <div style={{
+                background: isLight ? 'linear-gradient(135deg, #FEF3C7 0%, #FDE68A 100%)' : 'linear-gradient(135deg, rgba(251,191,36,0.15) 0%, rgba(245,158,11,0.2) 100%)',
+                border: isLight ? '1px solid #F59E0B' : '1px solid rgba(251,191,36,0.35)',
+                borderRadius: '20px',
+                padding: '0.95rem 1rem',
+                display: 'flex',
+                alignItems: 'center',
+                gap: '0.75rem',
+                boxShadow: isLight ? '0 4px 16px rgba(245,158,11,0.15)' : '0 4px 20px rgba(251,191,36,0.1)'
+              }}>
+                {showBannerLogo ? (
+                  <div style={{
+                    width: '44px',
+                    height: '44px',
+                    flexShrink: 0,
+                    borderRadius: '12px',
+                    background: '#FFFFFF',
+                    border: isLight ? '1px solid rgba(217,119,6,0.45)' : '1px solid rgba(251,191,36,0.45)',
+                    padding: '3px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    overflow: 'hidden',
+                    boxShadow: '0 2px 6px rgba(15,23,42,0.08)',
+                  }}>
+                    <img
+                      src={resolvedBannerLogoUrl}
+                      alt=""
+                      style={{ width: '100%', height: '100%', objectFit: 'contain', borderRadius: '8px' }}
+                      onError={() => setFailedBannerLogoUrl(resolvedBannerLogoUrl)}
+                    />
+                  </div>
+                ) : (
+                  <div style={{ width: '44px', height: '44px', flexShrink: 0, borderRadius: '12px', background: isLight ? '#F59E0B' : 'rgba(251,191,36,0.2)', border: isLight ? '1px solid #D97706' : '1px solid rgba(251,191,36,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                    <IconGift size={24} color={isLight ? '#FFFFFF' : '#FDE68A'} />
+                  </div>
+                )}
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: '0.9rem', fontWeight: 800, color: isLight ? '#78350F' : '#FDE68A', marginBottom: '2px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {pendingOffers.length === 1 ? pendingOffers[0].title : `${pendingOffers.length} Offers Available`}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: isLight ? '#92400E' : 'rgba(253,230,138,0.75)', lineHeight: 1.4, fontWeight: 600, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {pendingOffers[0]?.merchant_name
+                      ? `${pendingOffers[0].merchant_name} • Tap to activate`
+                      : (pendingOffers.length === 1 ? 'Tap to activate your pending offer!' : `Tap to activate your ${pendingOffers.length} pending offers!`)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleDismissPendingOffers}
+                  aria-label="Dismiss pending offer"
+                  style={{
+                    flexShrink: 0,
+                    padding: '5px 10px',
+                    borderRadius: '8px',
+                    background: isLight ? 'rgba(255,255,255,0.68)' : 'rgba(255,255,255,0.07)',
+                    border: isLight ? '1px solid rgba(180,83,9,0.28)' : '1px solid rgba(253,230,138,0.26)',
+                    color: isLight ? '#78350F' : 'rgba(253,230,138,0.9)',
+                    fontSize: '0.7rem',
+                    fontWeight: 700,
+                    lineHeight: 1.2,
+                    fontFamily: 'Outfit, sans-serif',
+                    cursor: 'pointer',
+                  }}
+                >
+                  Dismiss
+                </button>
               </div>
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: '0.9rem', fontWeight: 800, color: isLight ? '#78350F' : '#FDE68A', marginBottom: '2px' }}>{pendingOffers.length === 1 ? pendingOffers[0].title : `${pendingOffers.length} Offers Available`}</div>
-                <div style={{ fontSize: '0.75rem', color: isLight ? '#92400E' : 'rgba(253,230,138,0.7)', lineHeight: 1.4, fontWeight: 500 }}>{pendingOffers.length === 1 ? 'Tap to activate your pending offer!' : `Tap to view and activate your ${pendingOffers.length} pending offers!`}</div>
-              </div>
-              <span style={{ color: isLight ? '#78350F' : '#FDE68A', fontSize: '1.2rem', flexShrink: 0, fontWeight: 'bold' }}>→</span>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Merchants Section — Single-Line Action Row (Search & Filter + See Map / Hide Map / See List) */}
       <div style={{ padding: '0 1.5rem', paddingTop: !showTopCarousel ? '0.875rem' : 0 }}>

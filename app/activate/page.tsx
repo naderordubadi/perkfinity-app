@@ -3,17 +3,18 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { fetchApi } from '@/lib/api';
+import {
+  PendingOfferItem,
+  clearAllPendingOffers,
+  getPendingQrTimestamp,
+  readAndPrunePendingOffers,
+} from '@/lib/pendingOffers';
 import { getMerchantInitials } from '@/lib/utils';
 import { v4 as uuidv4 } from 'uuid';
 import { useTheme } from '../components/ThemeProvider';
 import { IconClock, IconCheckCircle, IconGift, IconSparkles, IconFlame, IconAlertTriangle, IconCalendar, IconStore } from '../components/Icons';
 
-interface PendingOffer {
-  campaign_id: string;
-  merchant_name: string;
-  title: string;
-  qr_code: string;
-}
+type PendingOffer = PendingOfferItem;
 
 interface Campaign {
   id: string;
@@ -82,36 +83,51 @@ export default function ActivatePage() {
     }
 
     let parsed: any[] = [];
-    try { parsed = JSON.parse(raw); } catch { router.push('/'); return; }
+    try { parsed = JSON.parse(raw); } catch { clearAllPendingOffers(); router.push('/'); return; }
 
-    // Filter out offers whose end_at timestamp has passed
-    const activeOffers = parsed.filter((o: any) => !o.end_at || new Date(o.end_at) > new Date());
-
-    if (activeOffers.length === 0) {
-      localStorage.removeItem('pending_offers');
-      const expiredMerchant = parsed[0]?.merchant_name || 'this merchant';
-      setOffers([]);
-      setModalState({
-        iconType: "clock",
-        title: "This Offer Has Expired",
-        message: `This limited-time perk from ${expiredMerchant} has expired. Keep an eye on your Daily Digest for fresh exclusive offers!`,
-      });
-      setLoading(false);
+    // Check 6-hour scan TTL first — if stale or missing scanned_at, silently return Home
+    const validTtlOffers = readAndPrunePendingOffers();
+    if (validTtlOffers.length === 0) {
+      // Distinguish campaign end_at expiry (within 6h scan window) vs 6h Home auto-clear
+      const nowMs = Date.now();
+      const withinSixHoursButCampaignEnded = Array.isArray(parsed) && parsed.some(
+        (o: any) =>
+          typeof o?.scanned_at === 'number' &&
+          nowMs - o.scanned_at < 6 * 60 * 60 * 1000 &&
+          o?.end_at &&
+          new Date(o.end_at).getTime() <= nowMs
+      );
+      clearAllPendingOffers();
+      if (withinSixHoursButCampaignEnded) {
+        const expiredMerchant = parsed[0]?.merchant_name || 'this merchant';
+        setOffers([]);
+        setModalState({
+          iconType: "clock",
+          title: "This Offer Has Expired",
+          message: `This limited-time perk from ${expiredMerchant} has expired. Keep an eye on your Daily Digest for fresh exclusive offers!`,
+        });
+        setLoading(false);
+        return;
+      }
+      router.push('/');
       return;
     }
+
+    const activeOffers = validTtlOffers;
+    const originalScannedAt = activeOffers[0].scanned_at;
 
     setOffers(activeOffers);
 
     // Fetch full campaign details for richer display & fresh active campaign sync
-    const qrCode = parsed[0]?.qr_code || localStorage.getItem('pending_qr') || '';
+    const qrCode = activeOffers[0]?.qr_code || localStorage.getItem('pending_qr') || '';
     if (qrCode) {
-      fetchApi(`/qr/resolve/${qrCode}`)
+      fetchApi(`/qr/resolve/${qrCode}?source=activate_refresh`)
         .then(res => {
           const qrData = res.data;
           if (qrData?.merchant) setMerchantInfo(qrData.merchant);
           if (qrData?.location) setLocationInfo(qrData.location);
           if (qrData?.campaigns && qrData.campaigns.length > 0) {
-            // Keep fresh active campaigns from backend
+            // Keep fresh active campaigns from backend while preserving original scanned_at
             const activeCampaigns = qrData.campaigns.filter((c: Campaign) => 
               (c.status === 'created' || c.status === 'active') && 
               (!c.end_at || new Date(c.end_at) > new Date())
@@ -121,14 +137,16 @@ export default function ActivatePage() {
               const freshOffers: PendingOffer[] = activeCampaigns.map((c: Campaign) => ({
                 campaign_id: c.id,
                 merchant_name: qrData.merchant.business_name,
+                logo_url: qrData.merchant?.logo_url ?? activeOffers[0]?.logo_url ?? null,
                 title: c.title,
                 qr_code: qrCode,
                 end_at: c.end_at || null,
+                scanned_at: originalScannedAt,
               }));
               setOffers(freshOffers);
               localStorage.setItem('pending_offers', JSON.stringify(freshOffers));
             } else {
-              localStorage.removeItem('pending_offers');
+              clearAllPendingOffers();
               setOffers([]);
               setModalState({
                 iconType: "clock",
@@ -136,6 +154,22 @@ export default function ActivatePage() {
                 message: `This limited-time perk from ${qrData?.merchant?.business_name || 'this merchant'} has expired. Keep an eye on your Daily Digest for fresh exclusive offers!`,
               });
             }
+          } else if (qrData?.all_redeemed || (Array.isArray(qrData?.campaigns) && qrData.campaigns.length === 0)) {
+            clearAllPendingOffers();
+            setOffers([]);
+            setModalState(
+              qrData?.all_redeemed
+                ? {
+                    iconType: "check",
+                    title: "You've Already Claimed This Perk!",
+                    message: `This perk is already saved in your History — you're all set! Keep an eye on your Daily Digest for fresh exclusive offers from ${qrData?.merchant?.business_name || 'this merchant'}.`,
+                  }
+                : {
+                    iconType: "clock",
+                    title: "This Offer Has Expired",
+                    message: `This limited-time perk from ${qrData?.merchant?.business_name || 'this merchant'} has expired. Keep an eye on your Daily Digest for fresh exclusive offers!`,
+                  }
+            );
           }
         })
         .catch(() => { /* Use basic info from localStorage if API fails */ })
@@ -161,9 +195,10 @@ export default function ActivatePage() {
 
       localStorage.setItem('active_token_cache', JSON.stringify({
         redemption: res.data.activation,
-        campaign: detail || { id: campaignId, title: offer?.title || '' },
-        merchant: merchantInfo || { business_name: offer?.merchant_name || '' },
+        campaign: detail || { id: campaignId, title: offer?.title || '', end_at: offer?.end_at ?? null },
+        merchant: merchantInfo || { business_name: offer?.merchant_name || '', logo_url: offer?.logo_url ?? undefined },
         location: locationInfo,
+        scanned_at: offer?.scanned_at ?? getPendingQrTimestamp() ?? null,
       }));
 
       // Remove this activated offer from pending offers so it doesn't linger
@@ -194,7 +229,7 @@ export default function ActivatePage() {
           if (remaining.length > 0) {
             localStorage.setItem('pending_offers', JSON.stringify(remaining));
           } else {
-            localStorage.removeItem('pending_offers');
+            clearAllPendingOffers();
           }
         } catch { /* ignore */ }
 
@@ -232,7 +267,7 @@ export default function ActivatePage() {
   // Use campaign details from API if available, fallback to localStorage data
   const displayCampaigns = campaignDetails.length > 0
     ? campaignDetails
-    : offers.map(o => ({ id: o.campaign_id, title: o.title, terms: '', discount_percentage: 0, status: 'created', end_at: undefined }));
+    : offers.map(o => ({ id: o.campaign_id, title: o.title, terms: '', discount_percentage: 0, status: 'created', end_at: o.end_at ?? undefined }));
   const totalCampaigns = displayCampaigns.length;
   const campaign = displayCampaigns[currentIdx];
   const merchantName = merchantInfo?.business_name || offers[0]?.merchant_name || 'Merchant';

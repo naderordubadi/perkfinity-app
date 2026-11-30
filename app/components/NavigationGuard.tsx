@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { fetchApi } from '@/lib/api';
+import { restoreCancelledPendingOffer } from '@/lib/pendingOffers';
 import { getUserData, setUserData } from '@/lib/user';
 import { getPostLoginRoute } from '@/lib/postLoginRoute';
 
@@ -40,20 +41,16 @@ export default function NavigationGuard() {
         { method: 'POST' }
       ).catch(() => { /* best-effort */ });
 
-      // Restore offer to pending_offers so it reappears on the home page
-      try {
-        const offers: Array<{ campaign_id: string; merchant_name: string; title: string; qr_code: string }> =
-          JSON.parse(localStorage.getItem('pending_offers') || '[]');
-        if (!offers.some(o => o.campaign_id === pc.campaign_id)) {
-          offers.push({
-            campaign_id: pc.campaign_id,
-            merchant_name: pc.merchant_name,
-            title: pc.title,
-            qr_code: pc.qr_code,
-          });
-          localStorage.setItem('pending_offers', JSON.stringify(offers));
-        }
-      } catch { /* ignore */ }
+      // Restore offer to pending_offers so it reappears on the home page (within 6h scan window)
+      restoreCancelledPendingOffer({
+        campaign_id: pc.campaign_id,
+        merchant_name: pc.merchant_name,
+        logo_url: pc.logo_url ?? null,
+        title: pc.title,
+        qr_code: pc.qr_code,
+        end_at: pc.end_at ?? null,
+        scanned_at: pc.scanned_at ?? null,
+      });
     } catch (err) {
       console.error('Failed to parse pending_cancel:', err);
     }

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, Suspense } from "react";
 import { useRouter } from "next/navigation";
 import { fetchApi } from "@/lib/api";
+import { restoreCancelledPendingOffer } from "@/lib/pendingOffers";
 import { getMerchantInitials } from "@/lib/utils";
 import { App } from '@capacitor/app';
 import { useTheme } from "@/app/components/ThemeProvider";
@@ -38,8 +39,11 @@ function RedeemContent() {
       localStorage.setItem('pending_cancel', JSON.stringify({
         campaign_id: data.campaign.id,
         merchant_name: data.merchant.business_name,
+        logo_url: data.merchant?.logo_url ?? null,
         title: data.campaign.title,
         qr_code: localStorage.getItem('pending_qr') || '',
+        end_at: data.campaign?.end_at ?? null,
+        scanned_at: data.scanned_at ?? null,
       }));
 
       // Synchronize timer with server
@@ -79,19 +83,16 @@ function RedeemContent() {
         { method: 'POST', keepalive: true }
       ).catch(() => { });
 
-      // Restore offer to pending_offers immediately (localStorage is synchronous)
-      try {
-        const offers = JSON.parse(localStorage.getItem('pending_offers') || '[]');
-        if (!offers.some((o: { campaign_id: string }) => o.campaign_id === campaignId)) {
-          offers.push({
-            campaign_id: campaignId,
-            merchant_name: c.merchant.business_name,
-            title: c.campaign.title,
-            qr_code: localStorage.getItem('pending_qr') || '',
-          });
-          localStorage.setItem('pending_offers', JSON.stringify(offers));
-        }
-      } catch { /* ignore */ }
+      // Restore offer to pending_offers immediately (preserving original 6h scan timestamp)
+      restoreCancelledPendingOffer({
+        campaign_id: campaignId,
+        merchant_name: c.merchant.business_name,
+        logo_url: c.merchant?.logo_url ?? null,
+        title: c.campaign.title,
+        qr_code: localStorage.getItem('pending_qr') || '',
+        end_at: c.campaign?.end_at ?? null,
+        scanned_at: c.scanned_at ?? null,
+      });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []); // empty deps — intentionally runs cleanup on unmount only
@@ -121,19 +122,16 @@ function RedeemContent() {
           { method: 'POST', keepalive: true }
         ).catch(() => {});
 
-        // Restore offer to pending_offers
-        try {
-          const offers = JSON.parse(localStorage.getItem('pending_offers') || '[]');
-          if (!offers.some((o: { campaign_id: string }) => o.campaign_id === c.campaign.id)) {
-            offers.push({
-              campaign_id: c.campaign.id,
-              merchant_name: c.merchant.business_name,
-              title: c.campaign.title,
-              qr_code: localStorage.getItem('pending_qr') || '',
-            });
-            localStorage.setItem('pending_offers', JSON.stringify(offers));
-          }
-        } catch { /* ignore */ }
+        // Restore offer to pending_offers (preserving original 6h scan timestamp)
+        restoreCancelledPendingOffer({
+          campaign_id: c.campaign.id,
+          merchant_name: c.merchant.business_name,
+          logo_url: c.merchant?.logo_url ?? null,
+          title: c.campaign.title,
+          qr_code: localStorage.getItem('pending_qr') || '',
+          end_at: c.campaign?.end_at ?? null,
+          scanned_at: c.scanned_at ?? null,
+        });
 
         localStorage.removeItem('pending_cancel');
       });
@@ -190,6 +188,7 @@ function RedeemContent() {
         setRedeemSuccess(true);
         setTimeLeft(0);
         localStorage.removeItem('pending_qr');
+        localStorage.removeItem('pending_qr_at');
         localStorage.removeItem('pending_cancel');
         const updatedCache = { ...cache, redemption: { ...cache.redemption, redeemed: true } };
         localStorage.setItem('active_token_cache', JSON.stringify(updatedCache));
@@ -220,22 +219,23 @@ function RedeemContent() {
 
   const handleCancelOrDone = async () => {
     if (!redeemSuccess && !expired && cache) {
+      // Prevent unmount cleanup from firing a duplicate cancel-activation request
+      expiredRef.current = true;
       try {
-        await fetchApi(`/campaigns/${cache.campaign.id}/cancel-activation`, { method: 'POST' });
+        await fetchApi(`/campaigns/${cache.campaign.id}/cancel-activation?explicit=1`, {
+          method: 'POST',
+          body: JSON.stringify({ explicit: true }),
+        });
       } catch { /* best-effort — proceed even if network fails */ }
-      try {
-        const existing: Array<{ campaign_id: string; merchant_name: string; title: string; qr_code: string }> =
-          JSON.parse(localStorage.getItem('pending_offers') || '[]');
-        if (!existing.some(o => o.campaign_id === cache.campaign.id)) {
-          existing.push({
-            campaign_id: cache.campaign.id,
-            merchant_name: cache.merchant.business_name,
-            title: cache.campaign.title,
-            qr_code: localStorage.getItem('pending_qr') || '',
-          });
-          localStorage.setItem('pending_offers', JSON.stringify(existing));
-        }
-      } catch { /* ignore */ }
+      restoreCancelledPendingOffer({
+        campaign_id: cache.campaign.id,
+        merchant_name: cache.merchant.business_name,
+        logo_url: cache.merchant?.logo_url ?? null,
+        title: cache.campaign.title,
+        qr_code: localStorage.getItem('pending_qr') || '',
+        end_at: cache.campaign?.end_at ?? null,
+        scanned_at: cache.scanned_at ?? null,
+      });
     }
     localStorage.removeItem('pending_cancel');
     router.push('/');

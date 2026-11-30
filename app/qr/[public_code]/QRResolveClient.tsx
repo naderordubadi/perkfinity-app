@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { fetchApi } from '@/lib/api';
+import { clearAllPendingOffers, setPendingQrWithTimestamp } from '@/lib/pendingOffers';
 import { useTheme } from '@/app/components/ThemeProvider';
 import { IconCheckCircle, IconClock, IconPartyPopper } from '@/app/components/Icons';
 
@@ -44,7 +45,7 @@ export default function QRResolveClient({ params }: { params: { public_code: str
     if (!isNative) {
       // Running in Safari/browser — user doesn't have the app yet.
       // Save QR code so it persists after install.
-      if (qrCode) localStorage.setItem('pending_qr', qrCode);
+      if (qrCode) setPendingQrWithTimestamp(qrCode);
 
       const isAndroid = /android/i.test(navigator.userAgent);
       if (isAndroid) {
@@ -62,7 +63,8 @@ export default function QRResolveClient({ params }: { params: { public_code: str
       return;
     }
 
-    localStorage.setItem('pending_qr', qrCode);
+    const scannedAt = Date.now();
+    setPendingQrWithTimestamp(qrCode, scannedAt);
 
     // Auth checks — redirect to login/signup if not authenticated
     const isLoggedIn = !!localStorage.getItem('pf_user_token');
@@ -75,12 +77,13 @@ export default function QRResolveClient({ params }: { params: { public_code: str
     if (!hasAccount && !isLoggedIn) { router.push('/auth'); return; }
     if (hasAccount && !isLoggedIn) { router.push('/auth?method=login'); return; }
 
-    fetchApi(`/qr/resolve/${qrCode}`)
+    fetchApi(`/qr/resolve/${qrCode}?source=qr_scan`)
       .then(res => {
         const qrData = res.data as QRData;
 
         // Member has redeemed all their campaigns — show encouraging modal instead of silent redirect
         if (qrData.all_redeemed) {
+          clearAllPendingOffers();
           setRedeemedModal({ merchantName: qrData.merchant.business_name });
           return;
         }
@@ -97,15 +100,17 @@ export default function QRResolveClient({ params }: { params: { public_code: str
           const pendingOffers = createdCampaigns.map((c: Campaign) => ({
             campaign_id: c.id,
             merchant_name: qrData.merchant.business_name,
+            logo_url: qrData.merchant?.logo_url ?? null,
             title: c.title,
             qr_code: qrCode,
             end_at: c.end_at || null,
+            scanned_at: scannedAt,
           }));
           localStorage.setItem('pending_offers', JSON.stringify(pendingOffers));
           // Redirect to activate page
           router.push('/activate');
         } else {
-          localStorage.removeItem('pending_offers');
+          clearAllPendingOffers();
           setExpiredModal({ merchantName: qrData.merchant?.business_name || 'this merchant' });
         }
       })
