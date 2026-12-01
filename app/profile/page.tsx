@@ -5,7 +5,14 @@ import { useRouter } from "next/navigation";
 import { fetchApi } from "@/lib/api";
 import { getUserData, setUserData, clearUserSession } from "@/lib/user";
 import { useTheme } from "../components/ThemeProvider";
-import { IconSmartphone, IconMoon, IconSun } from "@/app/components/Icons";
+import { IconSmartphone, IconMoon, IconSun, IconSparkles, IconStore } from "@/app/components/Icons";
+import {
+  PF_HOME_FILTER_SESSION_KEY,
+  PF_MOOD_LAST_SHOWN_KEY,
+  StartupViewPref,
+  getStartupViewPref,
+  setStartupViewPref,
+} from "@/lib/moodConcierge";
 
 const GENDER_OPTIONS = [
   "Female",
@@ -21,6 +28,8 @@ export default function ProfilePage() {
   const [zipCode, setZipCode] = useState("");
   const [gender, setGender] = useState("");
   const [genderError, setGenderError] = useState(false);
+  const [startupView, setStartupView] = useState<StartupViewPref>("mood");
+  const [isSetupComplete, setIsSetupComplete] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const router = useRouter();
@@ -36,8 +45,14 @@ export default function ProfilePage() {
     const token = localStorage.getItem("pf_user_token");
     if (!token) { router.push("/auth"); return; }
 
+    setStartupView(getStartupViewPref());
+    setIsSetupComplete(localStorage.getItem("pf_setup_complete") === "true");
+
     const data = getUserData();
     if (data) {
+      if (data.full_name && data.phone_number && data.city && data.zip_code && data.gender) {
+        setIsSetupComplete(true);
+      }
       if (data.full_name) setFullName(data.full_name);
       if (data.phone_number) setPhone(data.phone_number);
       if (data.city) setCity(data.city);
@@ -60,6 +75,9 @@ export default function ProfilePage() {
           if (fresh.city) setCity(fresh.city);
           if (fresh.zip_code) setZipCode(fresh.zip_code);
           setGender(fresh.gender || "");
+          if (fresh.full_name && fresh.phone_number && fresh.city && fresh.zip_code && fresh.gender) {
+            setIsSetupComplete(true);
+          }
         }
       })
       .catch(() => { /* non-blocking offline fallback */ });
@@ -354,6 +372,98 @@ export default function ProfilePage() {
             </button>
           </div>
         </div>
+
+        {/* Startup View Preference Toggle (Mood Guide vs All Deals — shown after initial onboarding) */}
+        {isSetupComplete && (
+          <div style={{
+            background: 'var(--card-bg)',
+            border: '1px solid var(--border)',
+            borderRadius: '20px',
+            padding: '0.75rem',
+            marginTop: '0.875rem',
+            backdropFilter: 'blur(12px)'
+          }}>
+            <div style={{
+              fontSize: '0.75rem',
+              fontWeight: 700,
+              color: 'var(--text-muted)',
+              marginBottom: '0.5rem',
+              paddingLeft: '0.25rem',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center'
+            }}>
+              <span>Startup View</span>
+              <span style={{ fontSize: '0.68rem', fontWeight: 500, opacity: 0.85 }}>
+                {startupView === 'mood' ? 'Guided by time of day' : 'Opens full list directly'}
+              </span>
+            </div>
+            <div style={{
+              display: 'flex',
+              background: 'var(--input-bg)',
+              padding: '4px',
+              borderRadius: '14px',
+              border: '1px solid var(--border)'
+            }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setStartupView('mood');
+                  setStartupViewPref('mood');
+                  try {
+                    localStorage.removeItem(PF_MOOD_LAST_SHOWN_KEY);
+                    sessionStorage.removeItem(PF_HOME_FILTER_SESSION_KEY);
+                  } catch { /* ignore */ }
+                }}
+                style={{
+                  flex: 1,
+                  padding: '0.65rem 0.5rem',
+                  border: 'none',
+                  borderRadius: '10px',
+                  background: startupView === 'mood' ? '#8B5CF6' : 'transparent',
+                  color: startupView === 'mood' ? '#ffffff' : 'var(--text-muted)',
+                  fontSize: '0.82rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  transition: 'all 0.2s',
+                  fontFamily: 'inherit',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px'
+                }}
+              >
+                <IconSparkles size={15} /> Mood Guide
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setStartupView('all_deals');
+                  setStartupViewPref('all_deals');
+                }}
+                style={{
+                  flex: 1,
+                  padding: '0.65rem 0.5rem',
+                  border: 'none',
+                  borderRadius: '10px',
+                  background: startupView === 'all_deals' ? '#8B5CF6' : 'transparent',
+                  color: startupView === 'all_deals' ? '#ffffff' : 'var(--text-muted)',
+                  fontSize: '0.82rem',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                  transition: 'all 0.2s',
+                  fontFamily: 'inherit',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '6px'
+                }}
+              >
+                <IconStore size={15} /> All Deals
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Bottom Section — Terms of Use, Privacy Policy & Delete Account */}
         <div style={{ textAlign: 'center', marginTop: '2.5rem', paddingBottom: '2rem' }}>

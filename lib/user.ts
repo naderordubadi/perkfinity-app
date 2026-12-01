@@ -39,6 +39,11 @@ export const clearUserSession = () => {
     localStorage.removeItem('pending_offers');
     localStorage.removeItem('active_token_cache');
     localStorage.removeItem('pending_cancel');
+    localStorage.removeItem('pf_mood_last_shown');
+    try {
+      sessionStorage.removeItem('pf_home_filter_session');
+      sessionStorage.removeItem('pf_home_view_session');
+    } catch { /* ignore */ }
   }
   token = null;
 };

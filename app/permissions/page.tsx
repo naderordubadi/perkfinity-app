@@ -246,7 +246,7 @@ export default function PermissionsPage() {
             </div>
             <h3 style={{ fontSize: '1.25rem', marginBottom: '0.5rem', color: isLight ? '#0F172A' : '#fff', fontWeight: 800 }}>Location Services</h3>
             <p style={{ color: isLight ? '#475569' : 'rgba(255,255,255,0.5)', fontSize: '0.875rem', marginBottom: '1rem', lineHeight: '1.5' }}>
-              We use your location solely to notify you when you walk near a participating store offering a targeted discount.
+              Perkfinity uses your location to display nearby participating businesses on the interactive map, calculate distances to local perks, and notify you of nearby offers.
             </p>
             <div style={separatorStyle} />
             {renderLocationButton()}

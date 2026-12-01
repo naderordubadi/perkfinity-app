@@ -54,6 +54,17 @@ import {
   IconX
 } from "./components/Icons";
 import MerchantsMapView from "./components/MerchantsMapView";
+import MoodConcierge from "./components/MoodConcierge";
+import {
+  MoodBoxConfig,
+  MoodViewModel,
+  PF_HOME_FILTER_SESSION_KEY,
+  buildMoodViewModel,
+  markMoodConciergeShown,
+  readCachedAppSponsors,
+  shouldShowMoodConcierge,
+  writeCachedAppSponsors,
+} from "@/lib/moodConcierge";
 import {
   LatLng,
   formatDistanceMiles,
@@ -257,6 +268,59 @@ function clearHomeViewSession() {
   }
 }
 
+interface HomeFilterSessionState {
+  categories: string[];
+  activeFilters: string[];
+  searchQuery: string;
+  updatedAt: number;
+}
+
+function readHomeFilterSession(): HomeFilterSessionState | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const hiddenAtRaw = sessionStorage.getItem(HOME_HIDDEN_AT_KEY);
+    if (hiddenAtRaw && Date.now() - Number(hiddenAtRaw) > HOME_SESSION_TTL_MS) {
+      sessionStorage.removeItem(PF_HOME_FILTER_SESSION_KEY);
+      return null;
+    }
+    const raw = sessionStorage.getItem(PF_HOME_FILTER_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as HomeFilterSessionState;
+    if (!parsed || !Array.isArray(parsed.categories) || !Array.isArray(parsed.activeFilters)) return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeHomeFilterSession(categories: Set<string>, activeFilters: Set<string>, searchQuery: string) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (categories.size === 0 && activeFilters.size === 0 && !searchQuery.trim()) {
+      sessionStorage.removeItem(PF_HOME_FILTER_SESSION_KEY);
+      return;
+    }
+    const payload: HomeFilterSessionState = {
+      categories: Array.from(categories),
+      activeFilters: Array.from(activeFilters),
+      searchQuery,
+      updatedAt: Date.now(),
+    };
+    sessionStorage.setItem(PF_HOME_FILTER_SESSION_KEY, JSON.stringify(payload));
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
+function clearHomeFilterSession() {
+  if (typeof window === 'undefined') return;
+  try {
+    sessionStorage.removeItem(PF_HOME_FILTER_SESSION_KEY);
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
 export default function Home() {
   const router = useRouter();
   const { resolvedTheme } = useTheme();
@@ -280,8 +344,11 @@ export default function Home() {
   const [revealingId, setRevealingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchFocused, setSearchFocused] = useState(false);
-  const [activeCategory, setActiveCategory] = useState<string>('all');
+  const [selectedCategories, setSelectedCategories] = useState<Set<string>>(new Set());
   const [showFilters, setShowFilters] = useState(false);
+  const [showMoodConcierge, setShowMoodConcierge] = useState(false);
+  const [moodModel, setMoodModel] = useState<MoodViewModel | null>(null);
+  const filterHydratedRef = useRef(false);
   const [viewMode, setViewMode] = useState<'list' | 'map'>('list');
   const [isMapExpanded, setIsMapExpanded] = useState(false);
   const [isWideViewport, setIsWideViewport] = useState(false);
@@ -349,6 +416,7 @@ export default function Home() {
 
     // Restore active tab-switch session preference if within 15-minute session window
     const savedSession = readHomeViewSession();
+    const savedFilterSession = readHomeFilterSession();
     try { sessionStorage.removeItem(HOME_HIDDEN_AT_KEY); } catch { /* ignore */ }
     if (savedSession && savedSession.userToggled) {
       userToggledMapRef.current = true;
@@ -358,6 +426,18 @@ export default function Home() {
       setViewMode(savedSession.viewMode);
       writeHomeViewSession(savedSession.viewMode, currentlyWide ? Boolean(savedSession.isMapExpanded) : false, true);
     }
+    if (savedFilterSession) {
+      if (savedFilterSession.categories.length > 0) {
+        setSelectedCategories(new Set(savedFilterSession.categories));
+      }
+      if (savedFilterSession.activeFilters.length > 0) {
+        setActiveFilters(new Set(savedFilterSession.activeFilters));
+      }
+      if (savedFilterSession.searchQuery) {
+        setSearchQuery(savedFilterSession.searchQuery);
+      }
+    }
+    filterHydratedRef.current = true;
 
     const syncViewport = () => {
       const hasDuoSegments = Boolean(window.matchMedia && window.matchMedia('(horizontal-viewport-segments: 2)').matches);
@@ -377,17 +457,39 @@ export default function Home() {
       }
     };
 
-    const resetHomeToDefault = (scrollTop = false) => {
+    const resetHomeToDefault = (scrollTop = false, reason?: string) => {
       clearHomeViewSession();
+      clearHomeFilterSession();
       userToggledMapRef.current = false;
       setIsMapExpanded(false);
+      setSearchQuery('');
+      setActiveFilters(new Set());
+      setSelectedCategories(new Set());
+      setShowFilters(false);
+      setCurrentSlide(0);
       setViewMode(splitMq.matches ? 'map' : 'list');
+
+      if (reason === 'background_resume') {
+        const now = new Date();
+        if (shouldShowMoodConcierge(now)) {
+          setMoodModel(buildMoodViewModel(getUserData(), now));
+          setShowMoodConcierge(true);
+          markMoodConciergeShown(now);
+          return;
+        }
+      } else {
+        setShowMoodConcierge(false);
+      }
+
       if (scrollTop) {
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     };
 
-    const onHomeTabReset = () => resetHomeToDefault(true);
+    const onHomeTabReset = (ev: Event) => {
+      const reason = (ev as CustomEvent)?.detail?.reason;
+      resetHomeToDefault(true, reason);
+    };
 
     syncViewport();
     window.addEventListener('resize', syncViewport);
@@ -446,6 +548,47 @@ export default function Home() {
     });
   };
 
+  const handleResetAllFilters = () => {
+    setSearchQuery('');
+    setActiveFilters(new Set());
+    setSelectedCategories(new Set());
+    setShowFilters(false);
+    clearHomeFilterSession();
+  };
+
+  const handleMoodSelectBox = (box: MoodBoxConfig) => {
+    setSearchQuery('');
+    setActiveFilters(new Set());
+    setSelectedCategories(new Set(box.categories));
+    setShowFilters(false);
+    setCurrentSlide(0);
+    setShowMoodConcierge(false);
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  };
+
+  const handleMoodSkipToAll = () => {
+    setSearchQuery('');
+    setActiveFilters(new Set());
+    setSelectedCategories(new Set());
+    setShowFilters(false);
+    setCurrentSlide(0);
+    setShowMoodConcierge(false);
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior });
+  };
+
+  // Persist active filter state across tab switches within the 15-minute session
+  useEffect(() => {
+    if (!filterHydratedRef.current) return;
+    writeHomeFilterSession(selectedCategories, activeFilters, searchQuery);
+  }, [selectedCategories, activeFilters, searchQuery]);
+
+  // Safety auto-bypass: if a Pending Offer or QR ever arrives dynamically, immediately dismiss Mood view
+  useEffect(() => {
+    if (showMoodConcierge && (pendingOffers.length > 0 || !!pendingQr)) {
+      setShowMoodConcierge(false);
+    }
+  }, [showMoodConcierge, pendingOffers.length, pendingQr]);
+
 
   useEffect(() => {
     const init = async () => {
@@ -501,6 +644,21 @@ export default function Home() {
 
       const pendingQrCode = readValidPendingQr();
       setPendingQr(pendingQrCode);
+
+      // 0ms Warm-Cache for App Sponsors so Mood Concierge renders a sponsor immediately without loading flash
+      const cachedSponsors = readCachedAppSponsors<Merchant>();
+      if (cachedSponsors.length > 0) {
+        setSponsoredMerchants(cachedSponsors);
+      }
+
+      // Evaluate Personalized Mood Concierge AFTER setup & pending-offer restoration checks
+      const now = new Date();
+      if (validStored.length === 0 && !pendingQrCode && shouldShowMoodConcierge(now)) {
+        setMoodModel(buildMoodViewModel(getUserData(), now));
+        setShowMoodConcierge(true);
+        markMoodConciergeShown(now);
+      }
+
       const userData = localStorage.getItem('pf_user_data');
       const userZip = userData ? JSON.parse(userData).zip_code || null : null;
 
@@ -519,6 +677,7 @@ export default function Home() {
         .then(json => {
           if (json.success && json.data) {
             setSponsoredMerchants(json.data);
+            writeCachedAppSponsors(json.data);
           }
         })
         .catch(e => console.error("Failed to load sponsored merchants", e));
@@ -577,12 +736,12 @@ export default function Home() {
   const showTopCarousel = viewMode === 'list' || (viewMode === 'map' && isWideViewport && !isMapExpanded);
 
   useEffect(() => {
-    if (sponsoredMerchants.length === 0 || !showTopCarousel) return;
+    if (sponsoredMerchants.length === 0 || !showTopCarousel || showMoodConcierge) return;
     const interval = setInterval(() => {
       setCurrentSlide(prev => (prev + 1) % (sponsoredMerchants.length + 1));
     }, 4000);
     return () => clearInterval(interval);
-  }, [sponsoredMerchants.length, currentSlide, showTopCarousel]);
+  }, [sponsoredMerchants.length, currentSlide, showTopCarousel, showMoodConcierge]);
 
   const handleSignOut = () => {
     localStorage.removeItem('pf_user_token');
@@ -698,8 +857,19 @@ export default function Home() {
   };
 
   return (
-    <div style={{ minHeight: '100dvh', background: 'var(--bg-gradient)', display: 'flex', flexDirection: 'column', fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)', opacity: mounted ? 1 : 0, transform: mounted ? 'none' : 'translateY(16px)', transition: 'all 0.6s cubic-bezier(0.16, 1, 0.3, 1)', paddingBottom: !showTopCarousel ? '6.75rem' : '12rem', overflowY: 'auto' }}>
+    <div style={{ minHeight: '100dvh', background: 'var(--bg-gradient)', display: 'flex', flexDirection: 'column', fontFamily: 'Outfit, sans-serif', color: 'var(--text-main)', opacity: mounted ? 1 : 0, transform: mounted ? 'none' : 'translateY(16px)', transition: 'all 0.6s cubic-bezier(0.16, 1, 0.3, 1)', paddingBottom: (showMoodConcierge && moodModel) ? 0 : (!showTopCarousel ? '6.75rem' : '12rem'), overflowY: 'auto' }}>
 
+      {showMoodConcierge && moodModel ? (
+        <MoodConcierge
+          model={moodModel}
+          isLight={isLight}
+          sponsoredMerchants={sponsoredMerchants}
+          onSelectBox={handleMoodSelectBox}
+          onSkipToAll={handleMoodSkipToAll}
+          onSelectSponsor={handleJoinSponsored}
+        />
+      ) : (
+        <>
       {/* Header Spacer */}
       <div style={{ height: 'var(--safe-top, 44px)' }} />
 
@@ -1019,35 +1189,60 @@ export default function Home() {
 
       {/* Merchants Section — Single-Line Action Row (Search & Filter + See Map / Hide Map / See List) */}
       <div style={{ padding: '0 1.5rem', paddingTop: !showTopCarousel ? '0.875rem' : 0 }}>
-        {/* Hilton-Style Action Row: Collapsible Search & Filter (left) + Solid See Map / See List (right) */}
+        {/* Hilton-Style Action Row: Collapsible Search & Filter + Conditional Reset (left) + Solid See Map / See List (right) */}
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', gap: '0.5rem' }}>
           {(() => {
-            const activeCount = (searchQuery.trim() ? 1 : 0) + activeFilters.size + (activeCategory !== 'all' ? 1 : 0);
+            const activeCount = (searchQuery.trim() ? 1 : 0) + activeFilters.size + selectedCategories.size;
             const highlighted = showFilters || activeCount > 0;
             return (
-              <button
-                onClick={() => setShowFilters(prev => !prev)}
-                style={{
-                  background: isLight ? (highlighted ? '#EDE9FE' : '#FFFFFF') : (highlighted ? 'rgba(139,92,246,0.18)' : 'rgba(255,255,255,0.06)'),
-                  border: `1px solid ${isLight ? (highlighted ? '#6D28D9' : 'rgba(15,23,42,0.18)') : (highlighted ? 'rgba(139,92,246,0.4)' : 'rgba(255,255,255,0.14)')}`,
-                  borderRadius: '20px',
-                  padding: '7px 14px',
-                  fontSize: '0.78rem',
-                  color: isLight ? (highlighted ? '#6D28D9' : '#0F172A') : (highlighted ? '#C4B5FD' : 'rgba(255,255,255,0.85)'),
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '6px',
-                  fontFamily: 'Outfit, sans-serif',
-                  fontWeight: 700,
-                  transition: 'all 0.2s',
-                  boxShadow: isLight ? '0 2px 8px rgba(15,23,42,0.05)' : 'none',
-                }}
-              >
-                <IconSearch size={13} color={isLight ? (highlighted ? '#6D28D9' : '#475569') : (highlighted ? '#C4B5FD' : 'rgba(255,255,255,0.75)')} />
-                <span>Search &amp; Filter{activeCount > 0 ? ` (${activeCount})` : ''}</span>
-                <span style={{ fontSize: '0.7rem', opacity: 0.8 }}>{showFilters ? '▴' : '▾'}</span>
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                <button
+                  onClick={() => setShowFilters(prev => !prev)}
+                  style={{
+                    background: isLight ? (highlighted ? '#EDE9FE' : '#FFFFFF') : (highlighted ? 'rgba(139,92,246,0.18)' : 'rgba(255,255,255,0.06)'),
+                    border: `1px solid ${isLight ? (highlighted ? '#6D28D9' : 'rgba(15,23,42,0.18)') : (highlighted ? 'rgba(139,92,246,0.4)' : 'rgba(255,255,255,0.14)')}`,
+                    borderRadius: '20px',
+                    padding: activeCount > 0 ? '7px 12px' : '7px 14px',
+                    fontSize: '0.78rem',
+                    color: isLight ? (highlighted ? '#6D28D9' : '#0F172A') : (highlighted ? '#C4B5FD' : 'rgba(255,255,255,0.85)'),
+                    cursor: 'pointer',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    fontFamily: 'Outfit, sans-serif',
+                    fontWeight: 700,
+                    whiteSpace: 'nowrap',
+                    transition: 'all 0.2s',
+                    boxShadow: isLight ? '0 2px 8px rgba(15,23,42,0.05)' : 'none',
+                  }}
+                >
+                  <IconSearch size={13} color={isLight ? (highlighted ? '#6D28D9' : '#475569') : (highlighted ? '#C4B5FD' : 'rgba(255,255,255,0.75)')} />
+                  <span>{activeCount > 0 ? `Filters (${activeCount})` : 'Search & Filter'}</span>
+                  <span style={{ fontSize: '0.7rem', opacity: 0.8 }}>{showFilters ? '▴' : '▾'}</span>
+                </button>
+                {activeCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleResetAllFilters}
+                    style={{
+                      background: isLight ? '#FEE2E2' : 'rgba(244,63,94,0.16)',
+                      border: `1px solid ${isLight ? '#FCA5A5' : 'rgba(251,113,133,0.4)'}`,
+                      borderRadius: '20px',
+                      padding: '7px 11px',
+                      fontSize: '0.75rem',
+                      color: isLight ? '#B91C1C' : '#FDA4AF',
+                      cursor: 'pointer',
+                      fontFamily: 'Outfit, sans-serif',
+                      fontWeight: 800,
+                      whiteSpace: 'nowrap',
+                      flexShrink: 0,
+                      transition: 'all 0.15s',
+                    }}
+                  >
+                    Reset
+                  </button>
+                )}
+              </div>
             );
           })()}
 
@@ -1069,6 +1264,8 @@ export default function Home() {
               fontFamily: 'Outfit, sans-serif',
               fontWeight: 800,
               letterSpacing: '0.01em',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
               boxShadow: isLight ? '0 4px 12px rgba(15,23,42,0.18)' : '0 4px 14px rgba(139,92,246,0.35)',
               transition: 'all 0.2s',
             }}
@@ -1162,7 +1359,7 @@ export default function Home() {
                   'Photography & Creative': 'Photography & Creative',
                   'Other': 'Other'
                 };
-                const isActive = activeCategory === cat;
+                const isActive = cat === 'all' ? selectedCategories.size === 0 : selectedCategories.has(cat);
                 const catBg = isLight
                   ? (isActive ? '#DCFCE7' : '#FFFFFF')
                   : (isActive ? 'rgba(107,193,122,0.25)' : 'rgba(255,255,255,0.04)');
@@ -1173,7 +1370,22 @@ export default function Home() {
                   ? (isActive ? '#15803D' : '#475569')
                   : (isActive ? '#86EFAC' : 'rgba(255,255,255,0.5)');
                 return (
-                  <button key={cat} onClick={() => setActiveCategory(prev => prev === cat ? 'all' : cat)} style={{ padding: '6px 14px', borderRadius: '20px', border: '1px solid', borderColor: catBorder, background: catBg, color: catColor, fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer', flexShrink: 0, fontFamily: 'Outfit, sans-serif', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                  <button
+                    key={cat}
+                    onClick={() => {
+                      if (cat === 'all') {
+                        setSelectedCategories(new Set());
+                      } else {
+                        setSelectedCategories(prev => {
+                          const next = new Set(prev);
+                          if (next.has(cat)) next.delete(cat);
+                          else next.add(cat);
+                          return next;
+                        });
+                      }
+                    }}
+                    style={{ padding: '6px 14px', borderRadius: '20px', border: '1px solid', borderColor: catBorder, background: catBg, color: catColor, fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer', flexShrink: 0, fontFamily: 'Outfit, sans-serif', whiteSpace: 'nowrap', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                  >
                     {cat !== 'all' && getCategoryIcon(cat)}
                     {catLabels[cat] || cat}
                   </button>
@@ -1226,10 +1438,10 @@ export default function Home() {
             }
             return true;
           });
-          // 1b. Category filter
-          const catFiltered = activeCategory === 'all'
+          // 1b. Category filter (supports both multi-category Mood buckets and single-chip selections)
+          const catFiltered = selectedCategories.size === 0
             ? filtered
-            : filtered.filter(m => m.business_category === activeCategory);
+            : filtered.filter(m => !!m.business_category && selectedCategories.has(m.business_category));
           // 2. Search (Business Name, City, ZIP, or Address)
           const query = searchQuery.trim().toLowerCase();
           const searched = query
@@ -1434,6 +1646,8 @@ export default function Home() {
           );
         })()}
       </div>
+        </>
+      )}
 
       {/* Merchant Detail Modal */}
       {joinModal && (() => {

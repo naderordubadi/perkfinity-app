@@ -46,7 +46,8 @@ export default function BottomNav() {
           sessionStorage.removeItem('pf_home_hidden_at');
           if (hiddenAtRaw && Date.now() - Number(hiddenAtRaw) > SESSION_TTL_MS) {
             sessionStorage.removeItem('pf_home_view_session');
-            window.dispatchEvent(new CustomEvent('pf-home-tab-reset'));
+            sessionStorage.removeItem('pf_home_filter_session');
+            window.dispatchEvent(new CustomEvent('pf-home-tab-reset', { detail: { reason: 'background_resume' } }));
           }
         }
       } catch { /* ignore */ }
@@ -129,7 +130,7 @@ export default function BottomNav() {
           onClick={(e) => {
             if (tab.href === "/" && pathname === "/") {
               e.preventDefault();
-              window.dispatchEvent(new CustomEvent("pf-home-tab-reset"));
+              window.dispatchEvent(new CustomEvent("pf-home-tab-reset", { detail: { reason: "tab_tap" } }));
             }
           }}
           className={`nav-item${tab.match(pathname) ? " active" : ""}`}

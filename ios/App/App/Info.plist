@@ -50,9 +50,9 @@
 	<key>NSFaceIDUsageDescription</key>
 	<string>Use Face ID to quickly access your perks</string>
 	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-	<string>We use your location solely to notify you when you walk near a participating store offering a targeted discount.</string>
+	<string>Perkfinity uses your location to display nearby participating businesses on the interactive map, calculate distances to local perks, and notify you of nearby offers.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>We use your location solely to notify you when you walk near a participating store offering a targeted discount.</string>
+	<string>Perkfinity uses your location to display nearby participating businesses on the interactive map, calculate distances to local perks, and notify you of nearby offers.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Microphone access is required alongside camera for video capture on iOS.</string>
 	<key>UIBackgroundModes</key>
