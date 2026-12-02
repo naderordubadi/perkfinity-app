@@ -1,6 +1,12 @@
 {
   "headers": [
     {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    },
+    {
       "source": "/.well-known/apple-app-site-association",
       "headers": [
         { "key": "Content-Type", "value": "application/json" }
@@ -11,6 +17,55 @@
       "headers": [
         { "key": "Content-Type", "value": "application/json" }
       ]
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/join/:code*",
+      "destination": "https://www.perkfinity.net/join/:code*",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        { "type": "header", "key": "user-agent", "value": ".*([iI][pP]hone|[iI][pP]ad|[iI][pP]od).*" }
+      ],
+      "destination": "https://apps.apple.com/us/app/perkfinity-privacy-first-perks/id6759945540",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "has": [
+        { "type": "header", "key": "user-agent", "value": ".*[aA]ndroid.*" }
+      ],
+      "destination": "https://play.google.com/store/apps/details?id=net.perkfinity.app",
+      "permanent": false
+    },
+    {
+      "source": "/",
+      "destination": "https://www.perkfinity.net/",
+      "permanent": false
+    },
+    {
+      "source": "/(onboarding|auth|scan|history|profile|activate|redeem|permissions|notification-detail|perk|delete-account)(/.*)?",
+      "has": [
+        { "type": "header", "key": "user-agent", "value": ".*([iI][pP]hone|[iI][pP]ad|[iI][pP]od).*" }
+      ],
+      "destination": "https://apps.apple.com/us/app/perkfinity-privacy-first-perks/id6759945540",
+      "permanent": false
+    },
+    {
+      "source": "/(onboarding|auth|scan|history|profile|activate|redeem|permissions|notification-detail|perk|delete-account)(/.*)?",
+      "has": [
+        { "type": "header", "key": "user-agent", "value": ".*[aA]ndroid.*" }
+      ],
+      "destination": "https://play.google.com/store/apps/details?id=net.perkfinity.app",
+      "permanent": false
+    },
+    {
+      "source": "/(onboarding|auth|scan|history|profile|activate|redeem|permissions|notification-detail|perk|delete-account)(/.*)?",
+      "destination": "https://www.perkfinity.net/",
+      "permanent": false
     }
   ]
 }
