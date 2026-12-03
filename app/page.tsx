@@ -870,7 +870,7 @@ export default function Home() {
       {/* Unified Carousel / Info Card — Visible on List & 50/50 Split View; Hidden on Full Map */}
       {showTopCarousel && (
       <div style={{ padding: '0.875rem 1.5rem 1.25rem', position: 'relative' }}>
-        <div style={{ position: 'relative', width: '100%', height: (isWideViewport && isTallViewport) ? '260px' : '170px', borderRadius: '18px', overflow: 'hidden', border: '1px solid rgba(139,92,246,0.35)', boxSizing: 'border-box', transition: 'height 0.2s ease' }}>
+        <div style={{ position: 'relative', width: '100%', height: (isWideViewport && isTallViewport) ? '290px' : '170px', borderRadius: '18px', overflow: 'hidden', border: '1px solid rgba(139,92,246,0.35)', boxSizing: 'border-box', transition: 'height 0.2s ease' }}>
           
           {/* Slide 0: Info Card */}
           {currentSlide === 0 && (
@@ -1601,9 +1601,13 @@ export default function Home() {
 
           // Map Mode on Wide Screens (Duo, Desktop, Tablets & Regular Landscape Phones): 50/50 Split View or Full App-Width Map
           if (viewMode === 'map' && isWideViewport) {
-            const wideMapHeight = showFilters
-              ? 'max(300px, calc(100dvh - var(--safe-top, 12px) - var(--safe-bottom, 0px) - 250px))'
-              : 'max(330px, calc(100dvh - var(--safe-top, 12px) - var(--safe-bottom, 0px) - 140px))';
+            const wideMapHeight = showTopCarousel
+              ? (showFilters
+                  ? 'max(300px, calc(100dvh - var(--safe-top, 12px) - var(--safe-bottom, 0px) - 540px))'
+                  : 'max(330px, calc(100dvh - var(--safe-top, 12px) - var(--safe-bottom, 0px) - 450px))')
+              : (showFilters
+                  ? 'max(300px, calc(100dvh - var(--safe-top, 12px) - var(--safe-bottom, 0px) - 250px))'
+                  : 'max(330px, calc(100dvh - var(--safe-top, 12px) - var(--safe-bottom, 0px) - 140px))');
             return (
               <div style={{ display: 'grid', gridTemplateColumns: isMapExpanded ? '1fr' : '1fr 1fr', gap: '1rem', alignItems: 'start' }}>
                 <div style={{ display: isMapExpanded ? 'none' : 'flex', flexDirection: 'column', gap: '0.65rem', maxHeight: wideMapHeight, overflowY: 'auto', WebkitOverflowScrolling: 'touch', paddingRight: '4px', paddingBottom: '3.5rem' }}>

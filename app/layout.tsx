@@ -209,6 +209,12 @@ export default function RootLayout({
             padding-bottom: 0;
           }
 
+          @media (min-width: 960px), (horizontal-viewport-segments: 2) {
+            main {
+              max-width: 1140px;
+            }
+          }
+
           /* Responsive Duo & Foldable Adaptive Layout Rules */
           .duo-feed-grid {
             display: grid;

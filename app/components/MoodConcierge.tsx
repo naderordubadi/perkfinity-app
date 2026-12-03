@@ -66,45 +66,52 @@ export default function MoodConcierge({
 
   return (
     <div
-      className="pf-mood-viewport"
       style={{
-        background: "var(--bg-gradient)",
-        fontFamily: "Outfit, sans-serif",
-        color: "var(--text-main)",
-        paddingTop: "var(--safe-top, 44px)",
-        paddingBottom: "calc(104px + var(--safe-bottom, 0px))",
-        paddingLeft: "1.25rem",
-        paddingRight: "1.25rem",
-        display: "flex",
-        flexDirection: "column",
-        boxSizing: "border-box",
         width: "100%",
-        maxWidth: "860px",
-        margin: "0 auto",
+        background: "var(--bg-gradient)",
       }}
     >
-      {/* Top Sponsors-Only Carousel (0ms Warm Cache + Fair Round-Robin) */}
       <div
+        className="pf-mood-viewport"
         style={{
-          paddingTop: "clamp(6px, 1.1dvh, 12px)",
-          paddingBottom: "clamp(8px, 1.4dvh, 14px)",
-          flexShrink: 0,
+          fontFamily: "Outfit, sans-serif",
+          color: "var(--text-main)",
+          paddingTop: "var(--safe-top, 44px)",
+          paddingBottom: "calc(104px + var(--safe-bottom, 0px))",
+          paddingLeft: "1.25rem",
+          paddingRight: "1.25rem",
+          display: "flex",
+          flexDirection: "column",
+          boxSizing: "border-box",
+          width: "100%",
+          maxWidth: "860px",
+          margin: "0 auto",
         }}
       >
+        {/* Top Sponsors-Only Carousel (0ms Warm Cache + Fair Round-Robin) */}
         <div
+          className="pf-mood-hero-wrap"
           style={{
-            position: "relative",
-            width: "100%",
-            height: "clamp(112px, 18.2dvh, 168px)",
-            borderRadius: "18px",
-            overflow: "hidden",
-            border: "1px solid rgba(139, 92, 246, 0.35)",
-            boxSizing: "border-box",
-            boxShadow: isLight
-              ? "0 6px 20px rgba(15, 23, 42, 0.08)"
-              : "0 8px 24px rgba(0, 0, 0, 0.28)",
+            paddingTop: "clamp(6px, 1.1dvh, 12px)",
+            paddingBottom: "clamp(8px, 1.4dvh, 14px)",
+            flexShrink: 0,
           }}
         >
+          <div
+            className="pf-mood-hero"
+            style={{
+              position: "relative",
+              width: "100%",
+              height: "clamp(112px, 18.2dvh, 168px)",
+              borderRadius: "18px",
+              overflow: "hidden",
+              border: "1px solid rgba(139, 92, 246, 0.35)",
+              boxSizing: "border-box",
+              boxShadow: isLight
+                ? "0 6px 20px rgba(15, 23, 42, 0.08)"
+                : "0 8px 24px rgba(0, 0, 0, 0.28)",
+            }}
+          >
           {activeSponsor ? (
             (() => {
               const bannerUrl = activeSponsor.promo_banner_url || activeSponsor.cover_photo_url;
@@ -376,6 +383,7 @@ export default function MoodConcierge({
 
       {/* Personalized Time-of-Day Greeting + Skip Header */}
       <div
+        className="pf-mood-header-row"
         style={{
           display: "flex",
           justifyContent: "space-between",
@@ -387,6 +395,7 @@ export default function MoodConcierge({
       >
         <div style={{ minWidth: 0 }}>
           <div
+            className="pf-mood-greeting"
             style={{
               fontSize: "clamp(0.78rem, 1.75dvh, 0.9rem)",
               fontWeight: 700,
@@ -397,6 +406,7 @@ export default function MoodConcierge({
             {model.greeting}
           </div>
           <h1
+            className="pf-mood-headline"
             style={{
               margin: "2px 0 0 0",
               fontSize: "clamp(1.18rem, 2.75dvh, 1.5rem)",
@@ -413,6 +423,7 @@ export default function MoodConcierge({
         <button
           type="button"
           onClick={onSkipToAll}
+          className="pf-mood-skip"
           style={{
             background: isLight ? "rgba(109, 40, 217, 0.08)" : "rgba(139, 92, 246, 0.16)",
             border: isLight
@@ -433,7 +444,7 @@ export default function MoodConcierge({
         </button>
       </div>
 
-      {/* Adaptive 6-Box Grid (2x3 on Portrait Phones, 3x2 on Wide Tablets/Foldables) */}
+      {/* Adaptive 6-Box Grid (2x3 on Portrait Phones, 3x2 Balanced Cards on Tablets/Foldables) */}
       <div className="pf-mood-grid">
         {model.boxes.map((box) => (
           <button
@@ -463,6 +474,7 @@ export default function MoodConcierge({
             }}
           >
             <div
+              className="pf-mood-top-row"
               style={{
                 display: "flex",
                 justifyContent: "space-between",
@@ -471,6 +483,7 @@ export default function MoodConcierge({
               }}
             >
               <span
+                className="pf-mood-icon"
                 style={{
                   fontSize: "clamp(1.32rem, 3.1dvh, 1.85rem)",
                   lineHeight: 1.08,
@@ -479,6 +492,7 @@ export default function MoodConcierge({
                 {box.icon}
               </span>
               <span
+                className="pf-mood-arrow"
                 style={{
                   fontSize: "clamp(0.82rem, 1.8dvh, 0.98rem)",
                   fontWeight: 800,
@@ -490,8 +504,9 @@ export default function MoodConcierge({
               </span>
             </div>
 
-            <div style={{ width: "100%", minWidth: 0 }}>
+            <div className="pf-mood-text-col" style={{ width: "100%", minWidth: 0 }}>
               <div
+                className="pf-mood-title"
                 style={{
                   fontSize: "clamp(0.84rem, 1.95dvh, 1.02rem)",
                   fontWeight: 800,
@@ -503,6 +518,7 @@ export default function MoodConcierge({
                 {box.title}
               </div>
               <div
+                className="pf-mood-sub"
                 style={{
                   marginTop: "clamp(2px, 0.4dvh, 4px)",
                   fontSize: "clamp(0.68rem, 1.45dvh, 0.77rem)",
@@ -537,11 +553,96 @@ export default function MoodConcierge({
         .pf-mood-tile:active {
           transform: scale(0.975);
         }
-        @media (min-width: 640px), (horizontal-viewport-segments: 2) {
+        @media (min-width: 640px) and (min-height: 521px), (horizontal-viewport-segments: 2) and (min-height: 521px) {
+          .pf-mood-viewport {
+            max-width: 1140px !important;
+            padding-left: 2rem !important;
+            padding-right: 2rem !important;
+            justify-content: center;
+          }
+          .pf-mood-hero-wrap {
+            padding-top: 0 !important;
+            padding-bottom: 1.15rem !important;
+          }
+          .pf-mood-hero {
+            height: clamp(245px, 28dvh, 310px) !important;
+            border-radius: 22px !important;
+          }
+          .pf-mood-header-row {
+            padding-bottom: 1rem !important;
+          }
+          .pf-mood-greeting {
+            font-size: 1.02rem !important;
+          }
+          .pf-mood-headline {
+            font-size: 1.82rem !important;
+            margin-top: 4px !important;
+          }
+          .pf-mood-skip {
+            padding: 8px 18px !important;
+            font-size: 0.9rem !important;
+          }
           .pf-mood-grid {
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-            grid-template-rows: repeat(2, minmax(0, 1fr));
-            gap: 14px;
+            flex: 0 0 auto !important;
+            grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+            grid-template-rows: repeat(3, clamp(114px, 13.5dvh, 148px)) !important;
+            column-gap: 24px !important;
+            row-gap: 14px !important;
+          }
+          .pf-mood-tile {
+            flex-direction: row !important;
+            align-items: center !important;
+            justify-content: flex-start !important;
+            gap: 16px !important;
+            padding: 16px 20px !important;
+            border-radius: 20px !important;
+          }
+          .pf-mood-top-row {
+            display: contents !important;
+          }
+          .pf-mood-icon {
+            order: 1;
+            width: 64px;
+            height: 64px;
+            border-radius: 16px;
+            background: rgba(255, 255, 255, 0.68);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            font-size: 1.8rem !important;
+          }
+          [data-theme="dark"] .pf-mood-icon {
+            background: rgba(255, 255, 255, 0.08);
+          }
+          .pf-mood-text-col {
+            order: 2;
+            flex: 1;
+            width: auto !important;
+          }
+          .pf-mood-arrow {
+            order: 3;
+            width: 32px;
+            height: 32px;
+            border-radius: 999px;
+            background: rgba(255, 255, 255, 0.72);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+            font-size: 1rem !important;
+          }
+          [data-theme="dark"] .pf-mood-arrow {
+            background: rgba(255, 255, 255, 0.1);
+          }
+          .pf-mood-title {
+            font-size: 1.14rem !important;
+            line-height: 1.2 !important;
+          }
+          .pf-mood-sub {
+            font-size: 0.88rem !important;
+            margin-top: 4px !important;
+            line-height: 1.25 !important;
           }
         }
         @media (max-height: 520px) {
@@ -556,6 +657,7 @@ export default function MoodConcierge({
           }
         }
       `}</style>
+      </div>
     </div>
   );
 }
