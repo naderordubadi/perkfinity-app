@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { fetchApi } from '@/lib/api';
 import { clearAllPendingOffers, setPendingQrWithTimestamp } from '@/lib/pendingOffers';
+import { markMoodConciergeShown } from '@/lib/moodConcierge';
 import { useTheme } from '@/app/components/ThemeProvider';
 import { IconCheckCircle, IconClock, IconPartyPopper } from '@/app/components/Icons';
 
@@ -76,6 +77,10 @@ export default function QRResolveClient({ params }: { params: { public_code: str
 
     if (!hasAccount && !isLoggedIn) { router.push('/auth'); return; }
     if (hasAccount && !isLoggedIn) { router.push('/auth?method=login'); return; }
+
+    // Mark current meal-window Guided Page as visited so tapping Done/Cancel on /activate
+    // lands calmly on Home showing the saved offer instead of immediately popping up the current slot's Guided Page.
+    markMoodConciergeShown(new Date(scannedAt));
 
     fetchApi(`/qr/resolve/${qrCode}?source=qr_scan`)
       .then(res => {

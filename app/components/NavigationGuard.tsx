@@ -41,7 +41,7 @@ export default function NavigationGuard() {
         { method: 'POST' }
       ).catch(() => { /* best-effort */ });
 
-      // Restore offer to pending_offers so it reappears on the home page (within 6h scan window)
+      // Restore offer to pending_offers so it reappears on the home page (within 2h scan window)
       restoreCancelledPendingOffer({
         campaign_id: pc.campaign_id,
         merchant_name: pc.merchant_name,

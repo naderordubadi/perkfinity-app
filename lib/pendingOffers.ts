@@ -1,6 +1,6 @@
-// Shared 6-hour TTL & storage helpers for scanned in-store QR offers on Home
+// Shared 2-hour TTL & storage helpers for scanned in-store QR offers on Home
 
-export const PENDING_OFFER_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours
+export const PENDING_OFFER_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
 
 export interface PendingOfferItem {
   campaign_id: string;
@@ -40,7 +40,7 @@ export function readValidPendingQr(nowMs = Date.now()): string | null {
     const qr = localStorage.getItem('pending_qr');
     if (!qr) return null;
     const scannedAt = getPendingQrTimestamp();
-    // Legacy entries without a timestamp or entries >= 6h old auto-clear
+    // Legacy entries without a timestamp or entries >= 2h old auto-clear
     if (!scannedAt || nowMs - scannedAt >= PENDING_OFFER_TTL_MS) {
       localStorage.removeItem('pending_qr');
       localStorage.removeItem('pending_qr_at');
@@ -57,7 +57,7 @@ export function isPendingOfferValid(offer: unknown, nowMs = Date.now()): offer i
   const o = offer as Record<string, unknown>;
   if (typeof o.campaign_id !== 'string' || !o.campaign_id) return false;
 
-  // Require finite scanned_at within 6-hour window (legacy entries missing scanned_at auto-clear)
+  // Require finite scanned_at within 2-hour window (legacy entries missing scanned_at auto-clear)
   if (typeof o.scanned_at !== 'number' || !Number.isFinite(o.scanned_at) || o.scanned_at <= 0) {
     return false;
   }
@@ -150,7 +150,7 @@ export function restoreCancelledPendingOffer(
         ? candidate.scanned_at
         : (existing[0]?.scanned_at ?? getPendingQrTimestamp());
 
-    // Never invent a fresh Date.now() on cancel — if original scan timestamp is missing or >= 6h old, let it stay cleared
+    // Never invent a fresh Date.now() on cancel — if original scan timestamp is missing or >= 2h old, let it stay cleared
     if (!fallbackScannedAt) return;
 
     const item: PendingOfferItem = {

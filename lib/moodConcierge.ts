@@ -1,8 +1,6 @@
 // On-device Personalization, Meal-Shift Cadence & Sponsor Warm-Cache Engine (MPB Task 6)
 // 100% local computation — zero personal data is ever transmitted to merchants.
 
-import { readAndPrunePendingOffers, readValidPendingQr } from './pendingOffers';
-
 export type StartupViewPref = 'mood' | 'all_deals';
 export type TimeSlotId = 'morning' | 'lunch' | 'afternoon' | 'dinner' | 'night';
 export type GenderBucket = 'Female' | 'Male' | 'Neutral';
@@ -109,10 +107,9 @@ export function shouldShowMoodConcierge(now: Date = new Date()): boolean {
     // 2. Respect Profile opt-out preference
     if (getStartupViewPref() !== 'mood') return false;
 
-    // 3. Mandatory Checkout / Register Auto-Bypass: never block active Pending Offers or QR scans
+    // 3. Transient mid-flight redemption cancel recovery guard
+    //    (Active <2h pending_offers stay saved on Home and do NOT block meal-window transitions)
     if (localStorage.getItem('pending_cancel')) return false;
-    if (readValidPendingQr()) return false;
-    if (readAndPrunePendingOffers().length > 0) return false;
 
     // 4. Pure Meal-Shift Transition Check: show at most once per (dateKey, slot) window
     const currentSlot = getTimeSlot(now);

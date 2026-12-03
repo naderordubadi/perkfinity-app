@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, Suspense } from "react";
 import { useRouter } from "next/navigation";
 import { fetchApi } from "@/lib/api";
 import { restoreCancelledPendingOffer } from "@/lib/pendingOffers";
+import { markMoodConciergeShown } from "@/lib/moodConcierge";
 import { getMerchantInitials } from "@/lib/utils";
 import { App } from '@capacitor/app';
 import { useTheme } from "@/app/components/ThemeProvider";
@@ -83,7 +84,7 @@ function RedeemContent() {
         { method: 'POST', keepalive: true }
       ).catch(() => { });
 
-      // Restore offer to pending_offers immediately (preserving original 6h scan timestamp)
+      // Restore offer to pending_offers immediately (preserving original 2h scan timestamp)
       restoreCancelledPendingOffer({
         campaign_id: campaignId,
         merchant_name: c.merchant.business_name,
@@ -122,7 +123,7 @@ function RedeemContent() {
           { method: 'POST', keepalive: true }
         ).catch(() => {});
 
-        // Restore offer to pending_offers (preserving original 6h scan timestamp)
+        // Restore offer to pending_offers (preserving original 2h scan timestamp)
         restoreCancelledPendingOffer({
           campaign_id: c.campaign.id,
           merchant_name: c.merchant.business_name,
@@ -238,6 +239,7 @@ function RedeemContent() {
       });
     }
     localStorage.removeItem('pending_cancel');
+    markMoodConciergeShown();
     router.push('/');
   };
 

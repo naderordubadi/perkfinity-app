@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { fetchApi } from "@/lib/api";
+import { shouldShowMoodConcierge } from "@/lib/moodConcierge";
 
 export default function BottomNav() {
   const pathname = usePathname();
@@ -34,26 +35,61 @@ export default function BottomNav() {
     }
   }
 
-  // Track app backgrounding timestamp across all tabs so >15 min background inactivity resets Home to default feed.
+  // Track app backgrounding timestamp across all tabs (both DOM visibilitychange and native Capacitor App state)
+  // so >15 min background inactivity — or >60s background across a new meal window — resets Home cleanly.
   useEffect(() => {
     const SESSION_TTL_MS = 15 * 60 * 1000;
-    const onVis = () => {
+    const MEAL_SHIFT_MIN_BG_MS = 60 * 1000;
+
+    const handleBackground = () => {
       try {
-        if (document.visibilityState === 'hidden') {
+        if (!sessionStorage.getItem('pf_home_hidden_at')) {
           sessionStorage.setItem('pf_home_hidden_at', String(Date.now()));
-        } else if (document.visibilityState === 'visible') {
-          const hiddenAtRaw = sessionStorage.getItem('pf_home_hidden_at');
-          sessionStorage.removeItem('pf_home_hidden_at');
-          if (hiddenAtRaw && Date.now() - Number(hiddenAtRaw) > SESSION_TTL_MS) {
-            sessionStorage.removeItem('pf_home_view_session');
-            sessionStorage.removeItem('pf_home_filter_session');
-            window.dispatchEvent(new CustomEvent('pf-home-tab-reset', { detail: { reason: 'background_resume' } }));
-          }
         }
       } catch { /* ignore */ }
     };
+
+    const handleForeground = () => {
+      try {
+        const hiddenAtRaw = sessionStorage.getItem('pf_home_hidden_at');
+        if (!hiddenAtRaw) return;
+        sessionStorage.removeItem('pf_home_hidden_at');
+        const elapsed = Date.now() - Number(hiddenAtRaw);
+        if (
+          elapsed > SESSION_TTL_MS ||
+          (elapsed > MEAL_SHIFT_MIN_BG_MS && shouldShowMoodConcierge(new Date()))
+        ) {
+          sessionStorage.removeItem('pf_home_view_session');
+          sessionStorage.removeItem('pf_home_filter_session');
+          window.dispatchEvent(new CustomEvent('pf-home-tab-reset', { detail: { reason: 'background_resume' } }));
+        }
+      } catch { /* ignore */ }
+    };
+
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') handleBackground();
+      else if (document.visibilityState === 'visible') handleForeground();
+    };
     document.addEventListener('visibilitychange', onVis);
-    return () => document.removeEventListener('visibilitychange', onVis);
+
+    let removeAppListener: (() => void) | null = null;
+    import('@capacitor/core')
+      .then(async ({ Capacitor }) => {
+        if (Capacitor.isNativePlatform()) {
+          const { App } = await import('@capacitor/app');
+          const handle = await App.addListener('appStateChange', (state) => {
+            if (!state.isActive) handleBackground();
+            else handleForeground();
+          });
+          removeAppListener = () => handle.remove();
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      if (removeAppListener) removeAppListener();
+    };
   }, []);
 
   // Check unread notification count on mount and tab switch.

@@ -582,13 +582,6 @@ export default function Home() {
     writeHomeFilterSession(selectedCategories, activeFilters, searchQuery);
   }, [selectedCategories, activeFilters, searchQuery]);
 
-  // Safety auto-bypass: if a Pending Offer or QR ever arrives dynamically, immediately dismiss Mood view
-  useEffect(() => {
-    if (showMoodConcierge && (pendingOffers.length > 0 || !!pendingQr)) {
-      setShowMoodConcierge(false);
-    }
-  }, [showMoodConcierge, pendingOffers.length, pendingQr]);
-
 
   useEffect(() => {
     const init = async () => {
@@ -652,8 +645,9 @@ export default function Home() {
       }
 
       // Evaluate Personalized Mood Concierge AFTER setup & pending-offer restoration checks
+      // (<2h pending_offers remain saved on Home while allowing meal-window Guided Page transitions)
       const now = new Date();
-      if (validStored.length === 0 && !pendingQrCode && shouldShowMoodConcierge(now)) {
+      if (shouldShowMoodConcierge(now)) {
         setMoodModel(buildMoodViewModel(getUserData(), now));
         setShowMoodConcierge(true);
         markMoodConciergeShown(now);
@@ -685,7 +679,7 @@ export default function Home() {
     init();
   }, []);
 
-  // Auto-prune pending offers & pinned QR on foreground resume or 60s tick once 6h expires
+  // Auto-prune pending offers & pinned QR on foreground resume or 60s tick once 2h expires
   useEffect(() => {
     if (pendingOffers.length === 0 && !pendingQr) return;
 
@@ -1094,8 +1088,8 @@ export default function Home() {
       )}
 
 
-      {/* Pending Offers Banner */}
-      {showTopCarousel && isLoggedIn && pendingOffers.length > 0 && (() => {
+      {/* Pending Offers Banner — visible on unfiltered Home; hidden while Search/Category filters are active until Reset */}
+      {showTopCarousel && isLoggedIn && pendingOffers.length > 0 && !searchQuery.trim() && activeFilters.size === 0 && selectedCategories.size === 0 && (() => {
         const primaryPending = pendingOffers[0];
         const matchedBannerMerchant = primaryPending
           ? merchants.find(

@@ -4,11 +4,13 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { fetchApi } from '@/lib/api';
 import {
+  PENDING_OFFER_TTL_MS,
   PendingOfferItem,
   clearAllPendingOffers,
   getPendingQrTimestamp,
   readAndPrunePendingOffers,
 } from '@/lib/pendingOffers';
+import { markMoodConciergeShown } from '@/lib/moodConcierge';
 import { getMerchantInitials } from '@/lib/utils';
 import { v4 as uuidv4 } from 'uuid';
 import { useTheme } from '../components/ThemeProvider';
@@ -85,20 +87,20 @@ export default function ActivatePage() {
     let parsed: any[] = [];
     try { parsed = JSON.parse(raw); } catch { clearAllPendingOffers(); router.push('/'); return; }
 
-    // Check 6-hour scan TTL first — if stale or missing scanned_at, silently return Home
+    // Check 2-hour scan TTL first — if stale or missing scanned_at, silently return Home
     const validTtlOffers = readAndPrunePendingOffers();
     if (validTtlOffers.length === 0) {
-      // Distinguish campaign end_at expiry (within 6h scan window) vs 6h Home auto-clear
+      // Distinguish campaign end_at expiry (within 2h scan window) vs 2h Home auto-clear
       const nowMs = Date.now();
-      const withinSixHoursButCampaignEnded = Array.isArray(parsed) && parsed.some(
+      const withinTtlButCampaignEnded = Array.isArray(parsed) && parsed.some(
         (o: any) =>
           typeof o?.scanned_at === 'number' &&
-          nowMs - o.scanned_at < 6 * 60 * 60 * 1000 &&
+          nowMs - o.scanned_at < PENDING_OFFER_TTL_MS &&
           o?.end_at &&
           new Date(o.end_at).getTime() <= nowMs
       );
       clearAllPendingOffers();
-      if (withinSixHoursButCampaignEnded) {
+      if (withinTtlButCampaignEnded) {
         const expiredMerchant = parsed[0]?.merchant_name || 'this merchant';
         setOffers([]);
         setModalState({
@@ -437,7 +439,10 @@ export default function ActivatePage() {
 
             {/* Done / Cancel */}
             <button
-              onClick={() => router.push('/')}
+              onClick={() => {
+                markMoodConciergeShown();
+                router.push('/');
+              }}
               style={{ width: '100%', padding: '0.875rem', color: isLight ? '#64748B' : 'rgba(255,255,255,0.35)', background: 'none', border: 'none', fontSize: '0.9rem', fontWeight: 700, cursor: 'pointer', textAlign: 'center' }}
             >
               Done / Cancel
