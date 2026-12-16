@@ -50,8 +50,11 @@ export default function QRResolveClient({ params }: { params: { public_code: str
 
       const isAndroid = /android/i.test(navigator.userAgent);
       if (isAndroid) {
-        // Android: Play Store not live yet — show coming soon page
-        router.push('/download');
+        // Android: go straight to Google Play Store, preserving QR referrer — matches iOS + /download
+        const referrerValue = qrCode
+          ? `utm_source=qr&utm_medium=scan&utm_content=${qrCode}`
+          : 'utm_source=qr&utm_medium=scan';
+        window.location.href = `https://play.google.com/store/apps/details?id=net.perkfinity.app&referrer=${encodeURIComponent(referrerValue)}`;
       } else {
         // iOS: go straight to App Store — no intermediate Perkfinity page
         window.location.href = 'https://apps.apple.com/us/app/perkfinity-privacy-first-perks/id6759945540';

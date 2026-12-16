@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { fetchApi } from "@/lib/api";
+import { clearAgeSessionCache } from "@/lib/ageSignals";
 import { useTheme } from "@/app/components/ThemeProvider";
 import { IconCheckCircle, IconSmartphone, IconAlertTriangle } from "@/app/components/Icons";
 
@@ -21,6 +22,7 @@ export default function DeleteAccountPage() {
 
       // Clear ALL localStorage so the user gets the fresh onboarding experience
       localStorage.clear();
+      clearAgeSessionCache();
     } catch (err: any) {
       setErrorMsg(err.message || "Failed to delete account. Please try again.");
       setState("error");

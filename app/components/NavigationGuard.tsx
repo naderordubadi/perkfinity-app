@@ -1,24 +1,66 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { fetchApi } from '@/lib/api';
 import { restoreCancelledPendingOffer } from '@/lib/pendingOffers';
-import { getUserData, setUserData } from '@/lib/user';
+import { clearUserSession, getUserData, setUserData } from '@/lib/user';
 import { getPostLoginRoute } from '@/lib/postLoginRoute';
+import {
+  AgeEligibilityResult,
+  checkAgeEligibility,
+  clearAgeSessionCache,
+} from '@/lib/ageSignals';
+import { useTheme } from './ThemeProvider';
 
 /**
  * NavigationGuard — mounted in the root layout, always present.
  *
  * Responsibilities:
- * 1. Redemption cancel guard (reverts pending_cancel offers).
- * 2. Profile + Permission gating (ensures users can't bypass setup by restarting the app).
+ * 1. Native age-assurance launch check (regulated regions only).
+ * 2. Redemption cancel guard (reverts pending_cancel offers).
+ * 3. Profile + Permission gating (ensures users can't bypass setup by restarting the app).
  */
 export default function NavigationGuard() {
   const pathname = usePathname();
   const router = useRouter();
+  const { resolvedTheme } = useTheme();
+  const isLight = resolvedTheme === 'light';
+  const [ageBlock, setAgeBlock] = useState<AgeEligibilityResult | null>(null);
+  const [checkingAge, setCheckingAge] = useState(false);
 
-  // 1. Redemption cancel guard
+  const evaluateLaunchAge = async () => {
+    const res = await checkAgeEligibility();
+    if (!res.allowed) {
+      if (res.status === 'under13' && localStorage.getItem('pf_user_token')) {
+        clearUserSession();
+      }
+      setAgeBlock(res);
+    } else {
+      setAgeBlock(null);
+    }
+    return res;
+  };
+
+  // 1. One-time native launch age check (waits briefly for native window attachment)
+  useEffect(() => {
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      evaluateLaunchAge()
+        .then((res) => {
+          if (cancelled) return;
+          if (res.allowed) setAgeBlock(null);
+        })
+        .catch(() => { /* fail open on unexpected native error */ });
+    }, 400);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, []);
+
+  // 2. Redemption cancel guard
   useEffect(() => {
     // We're on the redeem page — don't cancel anything
     if (pathname === '/redeem') return;
@@ -56,9 +98,9 @@ export default function NavigationGuard() {
     }
   }, [pathname]);
 
-  // 2. Profile & Permission Guard (checks on every navigation)
+  // 3. Profile & Permission Guard (checks on every navigation)
   useEffect(() => {
-    const isPublic = 
+    const isPublic =
       pathname === '/' ||
       pathname === '/index.html' ||
       pathname.startsWith('/onboarding') ||
@@ -96,7 +138,7 @@ export default function NavigationGuard() {
       }
 
       const pendingQr = localStorage.getItem('pending_qr');
-      
+
       const targetRoute = await getPostLoginRoute(user, pendingQr);
 
       // If the gate determines they belong on /profile or /permissions,
@@ -112,5 +154,114 @@ export default function NavigationGuard() {
     checkGate();
   }, [pathname, router]);
 
-  return null;
+  if (!ageBlock) return null;
+
+  const handleRecheck = async () => {
+    try {
+      setCheckingAge(true);
+      clearAgeSessionCache();
+      await evaluateLaunchAge();
+    } finally {
+      setCheckingAge(false);
+    }
+  };
+
+  return (
+    <div
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 99999,
+        background: 'var(--bg-gradient)',
+        color: isLight ? '#0F172A' : '#FFFFFF',
+        fontFamily: 'Outfit, sans-serif',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: '2rem',
+      }}
+    >
+      <div
+        style={{
+          maxWidth: '400px',
+          width: '100%',
+          background: isLight ? '#FFFFFF' : 'rgba(30, 41, 59, 0.92)',
+          border: isLight ? '1px solid rgba(15, 23, 42, 0.14)' : '1px solid rgba(255, 255, 255, 0.14)',
+          borderRadius: '24px',
+          padding: '2rem 1.5rem',
+          textAlign: 'center',
+          boxShadow: isLight ? '0 16px 40px rgba(15, 23, 42, 0.12)' : '0 24px 60px rgba(0, 0, 0, 0.5)',
+        }}
+      >
+        <h2
+          style={{
+            margin: '0 0 0.75rem',
+            fontSize: '1.35rem',
+            fontWeight: 800,
+            color: isLight ? '#0F172A' : '#FFFFFF',
+          }}
+        >
+          Age Eligibility Required
+        </h2>
+        <p
+          style={{
+            margin: '0 0 1.5rem',
+            fontSize: '0.95rem',
+            lineHeight: 1.6,
+            color: isLight ? '#475569' : 'rgba(255, 255, 255, 0.78)',
+            fontWeight: 500,
+          }}
+        >
+          {ageBlock.message}
+        </p>
+
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+          {ageBlock.status === 'verification_required' && ageBlock.platform === 'android' && (
+            <button
+              onClick={() => {
+                window.location.href = 'https://play.google.com/store';
+              }}
+              style={{
+                width: '100%',
+                padding: '0.95rem 1.25rem',
+                borderRadius: '14px',
+                border: 'none',
+                background: isLight ? '#6D28D9' : '#8B5CF6',
+                color: '#FFFFFF',
+                fontSize: '0.95rem',
+                fontWeight: 700,
+                cursor: 'pointer',
+              }}
+            >
+              Open Google Play
+            </button>
+          )}
+          <button
+            onClick={handleRecheck}
+            disabled={checkingAge}
+            style={{
+              width: '100%',
+              padding: '0.95rem 1.25rem',
+              borderRadius: '14px',
+              border: isLight ? '1px solid rgba(15, 23, 42, 0.16)' : '1px solid rgba(255, 255, 255, 0.18)',
+              background:
+                ageBlock.status === 'verification_required' && ageBlock.platform === 'android'
+                  ? 'transparent'
+                  : (isLight ? '#6D28D9' : '#8B5CF6'),
+              color:
+                ageBlock.status === 'verification_required' && ageBlock.platform === 'android'
+                  ? (isLight ? '#0F172A' : '#FFFFFF')
+                  : '#FFFFFF',
+              fontSize: '0.95rem',
+              fontWeight: 700,
+              cursor: checkingAge ? 'default' : 'pointer',
+              opacity: checkingAge ? 0.6 : 1,
+            }}
+          >
+            {checkingAge ? 'Checking...' : 'Check Again'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 }

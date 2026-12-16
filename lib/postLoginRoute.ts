@@ -50,27 +50,36 @@ export async function getPostLoginRoute(
   try {
     const { Capacitor } = await import('@capacitor/core');
     if (Capacitor.isNativePlatform()) {
-      const { Geolocation } = await import('@capacitor/geolocation');
-      const { FirebaseMessaging } = await import('@capacitor-firebase/messaging');
-
-      const [locStatus, pushStatus] = await Promise.all([
-        Geolocation.checkPermissions(),
-        FirebaseMessaging.checkPermissions(),
-      ]);
-
       const decided = ['granted', 'denied'];
+      const isAndroid = Capacitor.getPlatform() === 'android';
 
-      // Location: either fine or coarse must be decided.
-      const locDecided =
-        decided.includes(locStatus.location) ||
-        decided.includes(locStatus.coarseLocation);
+      let locDecided = true;
+      try {
+        const { Geolocation } = await import('@capacitor/geolocation');
+        const locStatus = await Geolocation.checkPermissions();
+        // Android uses approximate-only location; iOS checks either permission state.
+        locDecided = isAndroid
+          ? decided.includes(locStatus.coarseLocation)
+          : decided.includes(locStatus.location) || decided.includes(locStatus.coarseLocation);
+      } catch {
+        // If Android master Location toggle is off (LOCATION_DISABLED), don't skip push check
+        // or trap the user in a location loop.
+        locDecided = true;
+      }
 
-      const pushDecided = decided.includes(pushStatus.receive);
+      let pushDecided = true;
+      try {
+        const { FirebaseMessaging } = await import('@capacitor-firebase/messaging');
+        const pushStatus = await FirebaseMessaging.checkPermissions();
+        pushDecided = decided.includes(pushStatus.receive);
+      } catch {
+        pushDecided = true;
+      }
 
       if (!locDecided || !pushDecided) return '/permissions';
     }
   } catch {
-    // If the permission API throws (e.g. simulator edge case), let user through.
+    // If Capacitor bridge throws unexpectedly, let user through.
   }
 
   // ── 3. All clear ─────────────────────────────────────────────────

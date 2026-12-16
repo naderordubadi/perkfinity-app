@@ -17,5 +17,7 @@
 		<string>applinks:perkfinity-app.vercel.app</string>
 		<string>webcredentials:perkfinity-app.vercel.app</string>
 	</array>
+	<key>com.apple.developer.declared-age-range</key>
+	<true/>
 </dict>
 </plist>

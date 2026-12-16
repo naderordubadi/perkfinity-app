@@ -12,6 +12,7 @@ import {
   restoreCancelledPendingOffer,
 } from "@/lib/pendingOffers";
 import { getUserData } from "@/lib/user";
+import { clearAgeSessionCache } from "@/lib/ageSignals";
 import { getPostLoginRoute } from "@/lib/postLoginRoute";
 import { getMerchantInitials } from "@/lib/utils";
 import { useTheme } from "./components/ThemeProvider";
@@ -366,12 +367,20 @@ export default function Home() {
       const { Capacitor } = await import('@capacitor/core');
       if (Capacitor.isNativePlatform()) {
         const { Geolocation } = await import('@capacitor/geolocation');
+        const isAndroid = Capacitor.getPlatform() === 'android';
         const perm = await Geolocation.checkPermissions();
-        const granted = perm.location === 'granted' || perm.coarseLocation === 'granted';
+        const granted = isAndroid
+          ? perm.coarseLocation === 'granted'
+          : perm.location === 'granted' || perm.coarseLocation === 'granted';
         if (!granted && !promptIfNeeded) return;
         if (!granted && promptIfNeeded) {
-          const reqPerm = await Geolocation.requestPermissions();
-          if (reqPerm.location !== 'granted' && reqPerm.coarseLocation !== 'granted') return;
+          const reqPerm = isAndroid
+            ? await Geolocation.requestPermissions({ permissions: ['coarseLocation'] })
+            : await Geolocation.requestPermissions();
+          const reqGranted = isAndroid
+            ? reqPerm.coarseLocation === 'granted'
+            : reqPerm.location === 'granted' || reqPerm.coarseLocation === 'granted';
+          if (!reqGranted) return;
         }
         const pos = await Geolocation.getCurrentPosition({ enableHighAccuracy: false, timeout: 6000, maximumAge: 180000 });
         if (pos?.coords) {
@@ -740,6 +749,7 @@ export default function Home() {
   const handleSignOut = () => {
     localStorage.removeItem('pf_user_token');
     localStorage.removeItem('pf_user_data');
+    clearAgeSessionCache();
     setIsLoggedIn(false);
   };
 

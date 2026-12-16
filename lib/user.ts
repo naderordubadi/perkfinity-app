@@ -1,3 +1,5 @@
+import { clearAgeSessionCache } from '@/lib/ageSignals';
+
 // Manages anonymous user JWT
 let token: string | null = null;
 
@@ -44,6 +46,7 @@ export const clearUserSession = () => {
       sessionStorage.removeItem('pf_home_filter_session');
       sessionStorage.removeItem('pf_home_view_session');
     } catch { /* ignore */ }
+    clearAgeSessionCache();
   }
   token = null;
 };

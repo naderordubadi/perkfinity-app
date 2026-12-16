@@ -1,11 +1,24 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useTheme } from "../../components/ThemeProvider";
 import { IconCheckCircle } from "../../components/Icons";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'https://perkfinity-backend.vercel.app/api/v1';
+
+async function openAppSettings() {
+  try {
+    const { Capacitor } = await import('@capacitor/core');
+    if (Capacitor.getPlatform() === 'ios') {
+      window.location.href = 'app-settings:';
+    } else {
+      alert('To change this permission, go to Settings › Apps › Perkfinity › Permissions (or enable Location on your device).');
+    }
+  } catch {
+    alert('Please go to Settings › Apps › Perkfinity to change this permission.');
+  }
+}
 
 export default function PermissionsPage() {
   const [locStatus, setLocStatus] = useState<"idle" | "granted" | "denied">("idle");
@@ -14,12 +27,73 @@ export default function PermissionsPage() {
   const { resolvedTheme } = useTheme();
   const isLight = resolvedTheme === 'light';
 
+  const isLocationDisabledErr = (err: any) =>
+    err?.code === 'OS-PLUG-GLOC-0007' || /location.*not enabled|location.*disabled/i.test(err?.message || '');
+
+  useEffect(() => {
+    const checkInitial = async () => {
+      try {
+        const { Capacitor } = await import('@capacitor/core');
+        if (!Capacitor.isNativePlatform()) return;
+        const isAndroid = Capacitor.getPlatform() === 'android';
+
+        try {
+          const { Geolocation } = await import('@capacitor/geolocation');
+          const loc = await Geolocation.checkPermissions();
+          const granted = isAndroid
+            ? loc.coarseLocation === 'granted'
+            : loc.location === 'granted' || loc.coarseLocation === 'granted';
+          const denied = isAndroid
+            ? loc.coarseLocation === 'denied'
+            : loc.location === 'denied' || loc.coarseLocation === 'denied';
+          if (granted) setLocStatus("granted");
+          else if (denied) setLocStatus("denied");
+        } catch (locErr) {
+          if (isLocationDisabledErr(locErr)) setLocStatus("denied");
+        }
+
+        try {
+          const { FirebaseMessaging } = await import('@capacitor-firebase/messaging');
+          const push = await FirebaseMessaging.checkPermissions();
+          if (push.receive === 'granted') setNotifStatus("granted");
+          else if (push.receive === 'denied') setNotifStatus("denied");
+        } catch {
+          /* ignore */
+        }
+      } catch {
+        /* ignore */
+      }
+    };
+    checkInitial();
+  }, []);
+
   const requestLocation = async () => {
-    if (!navigator.geolocation) return;
-    navigator.geolocation.getCurrentPosition(
-      () => setLocStatus("granted"),
-      () => setLocStatus("denied")
-    );
+    try {
+      const { Capacitor } = await import('@capacitor/core');
+      if (Capacitor.isNativePlatform()) {
+        const { Geolocation } = await import('@capacitor/geolocation');
+        const isAndroid = Capacitor.getPlatform() === 'android';
+        const result = isAndroid
+          ? await Geolocation.requestPermissions({ permissions: ['coarseLocation'] })
+          : await Geolocation.requestPermissions();
+        const granted = isAndroid
+          ? result.coarseLocation === 'granted'
+          : result.location === 'granted' || result.coarseLocation === 'granted';
+        setLocStatus(granted ? "granted" : "denied");
+        return;
+      }
+      if (!navigator.geolocation) return;
+      navigator.geolocation.getCurrentPosition(
+        () => setLocStatus("granted"),
+        () => setLocStatus("denied"),
+        { enableHighAccuracy: false, timeout: 6000, maximumAge: 180000 }
+      );
+    } catch (err) {
+      if (isLocationDisabledErr(err)) {
+        alert('Location Services are turned off on your device. Please turn on Location in your phone settings and try again.');
+      }
+      setLocStatus("denied");
+    }
   };
 
   const requestNotifications = async () => {
@@ -88,11 +162,11 @@ export default function PermissionsPage() {
               <p style={{ margin: 0, fontSize: '0.875rem', color: isLight ? '#475569' : 'rgba(255,255,255,0.5)', fontWeight: 500 }}>To show you the best rewards in your neighborhood.</p>
             </div>
             <button 
-              onClick={requestLocation} 
+              onClick={locStatus === "denied" ? openAppSettings : requestLocation} 
               disabled={locStatus === "granted"}
               style={locStatus === "granted" ? successBtn : dynamicActionBtn}
             >
-              {locStatus === "granted" ? <IconCheckCircle size={18} /> : "Continue"}
+              {locStatus === "granted" ? <IconCheckCircle size={18} /> : locStatus === "denied" ? "Open Settings" : "Continue"}
             </button>
           </div>
 
@@ -103,11 +177,11 @@ export default function PermissionsPage() {
               <p style={{ margin: 0, fontSize: '0.875rem', color: isLight ? '#475569' : 'rgba(255,255,255,0.5)', fontWeight: 500 }}>Get alerted about exclusive, limited-time offers.</p>
             </div>
             <button 
-              onClick={requestNotifications} 
+              onClick={notifStatus === "denied" ? openAppSettings : requestNotifications} 
               disabled={notifStatus === "granted"}
               style={notifStatus === "granted" ? successBtn : dynamicActionBtn}
             >
-              {notifStatus === "granted" ? <IconCheckCircle size={18} /> : "Continue"}
+              {notifStatus === "granted" ? <IconCheckCircle size={18} /> : notifStatus === "denied" ? "Open Settings" : "Continue"}
             </button>
           </div>
         </div>

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { fetchApi } from "@/lib/api";
 import { setUserToken, setUserData } from "@/lib/user";
 import { getPostLoginRoute } from "@/lib/postLoginRoute";
+import { checkAgeEligibility } from "@/lib/ageSignals";
 import { useTheme } from "@/app/components/ThemeProvider";
 import { IconMail, IconKey, IconEye, IconEyeOff, IconCheckCircle, IconX } from "@/app/components/Icons";
 
@@ -81,6 +82,11 @@ export default function AuthPage() {
     try {
       setLoading(true);
       setError("");
+      const ageCheck = await checkAgeEligibility();
+      if (!ageCheck.allowed) {
+        setError(ageCheck.message || "Perkfinity accounts require users to be 13 or older.");
+        return;
+      }
       const { SocialLogin } = await import("@capgo/capacitor-social-login");
       await SocialLogin.initialize({
         apple: {
@@ -134,6 +140,11 @@ export default function AuthPage() {
     try {
       setLoading(true);
       setError("");
+      const ageCheck = await checkAgeEligibility();
+      if (!ageCheck.allowed) {
+        setError(ageCheck.message || "Perkfinity accounts require users to be 13 or older.");
+        return;
+      }
       const { SocialLogin } = await import("@capgo/capacitor-social-login");
       await SocialLogin.initialize({
         google: {
@@ -193,6 +204,11 @@ export default function AuthPage() {
     try {
       setLoading(true);
       setError("");
+      const ageCheck = await checkAgeEligibility();
+      if (!ageCheck.allowed) {
+        setError(ageCheck.message || "Perkfinity accounts require users to be 13 or older.");
+        return;
+      }
       const endpoint = method === "login" ? "/consumers/login" : "/consumers/signup";
 
       const pendingQr = localStorage.getItem('pending_qr');
@@ -299,10 +315,10 @@ export default function AuthPage() {
     >
       <div className="auth-form-card" style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'center', maxWidth: '400px', margin: '0 auto', width: '100%' }}>
         <img
-          src={platform === 'android' ? "/app-icon.png" : "/assets/logo.png"}
+          src={isLight ? "/assets/logo-stacked-light.png" : "/assets/logo-stacked-dark.png"}
           alt="Perkfinity Logo"
           className="auth-logo"
-          style={{ width: '100%', maxWidth: platform === 'android' ? '64px' : '280px', margin: '0 auto 1.5rem', display: 'block', objectFit: 'contain', borderRadius: platform === 'android' ? '12px' : '0' }}
+          style={{ width: '100%', maxWidth: '170px', height: 'auto', margin: '0 auto 1.25rem', display: 'block', objectFit: 'contain' }}
         />
         <p className="auth-subtitle" style={{ color: isLight ? '#475569' : 'rgba(255,255,255,0.6)', marginBottom: '2.5rem', textAlign: 'center', fontWeight: 600 }}>
           {method === "choice"
@@ -316,6 +332,7 @@ export default function AuthPage() {
 
         {method === "choice" ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            {error && <div style={{ color: isLight ? '#DC2626' : '#FCA5A5', fontSize: '0.875rem', background: isLight ? '#FEE2E2' : 'rgba(252, 165, 165, 0.1)', padding: '12px', borderRadius: '8px', fontWeight: 600, textAlign: 'center' }}>{error}</div>}
             {/* Apple Sign-In — native iOS only */}
             {platform === 'ios' && (
               <button
@@ -347,10 +364,18 @@ export default function AuthPage() {
               <span style={{ padding: '0 1rem', color: isLight ? '#64748B' : 'rgba(255,255,255,0.3)', fontSize: '0.875rem', fontWeight: 700 }}>OR</span>
               <div style={dynamicLineStyle} />
             </div>
-            <button onClick={() => setMethod("signup")} style={btnStyle(isLight ? "#6D28D9" : "rgba(255,255,255,0.1)", "#fff", "none")}>
+            <button
+              onClick={() => { setError(""); setMethod("signup"); }}
+              disabled={loading}
+              style={{ ...btnStyle(isLight ? "#6D28D9" : "rgba(255,255,255,0.1)", "#fff", "none"), opacity: loading ? 0.6 : 1, cursor: loading ? 'default' : 'pointer' }}
+            >
               Sign Up with Email
             </button>
-            <button onClick={() => setMethod("login")} style={{ ...btnStyle("transparent", isLight ? "#6D28D9" : "rgba(255,255,255,0.7)"), padding: '0.5rem', fontWeight: 700 }}>
+            <button
+              onClick={() => { setError(""); setMethod("login"); }}
+              disabled={loading}
+              style={{ ...btnStyle("transparent", isLight ? "#6D28D9" : "rgba(255,255,255,0.7)"), padding: '0.5rem', fontWeight: 700, opacity: loading ? 0.6 : 1, cursor: loading ? 'default' : 'pointer' }}
+            >
               Already registered? Sign in
             </button>
           </div>
@@ -551,7 +576,7 @@ export default function AuthPage() {
             padding: 1.25rem max(1.5rem, env(safe-area-inset-left)) calc(2rem + env(safe-area-inset-bottom)) max(1.5rem, env(safe-area-inset-right)) !important;
           }
           .auth-logo {
-            max-width: 140px !important;
+            max-width: 105px !important;
             margin-bottom: 0.5rem !important;
           }
           .auth-subtitle {

@@ -217,12 +217,7 @@ const getSteps = (platform: string, isLight: boolean = false) => [
         {/* Center hub — real app icon */}
         <circle cx="130" cy="105" r="28" fill={isLight ? "#FFFFFF" : "rgba(255,255,255,0.05)"} stroke={isLight ? "#15803D" : "#6BC17A"} strokeWidth="2" />
         <circle cx="130" cy="105" r="24" fill={isLight ? "#F8FAFC" : "#0F172A"} />
-        <defs>
-          <clipPath id="centerIconClip">
-            <rect x="108" y="83" width="44" height="44" rx="10" />
-          </clipPath>
-        </defs>
-        <image x="104" y="79" width="52" height="52" href={platform === 'android' ? "/app-icon.png" : "/app-icon.png"} clipPath="url(#centerIconClip)"/>
+        <image x="112" y="87" width="36" height="36" href="/icon-transparent.png" />
 
         {/* Store: Flower Shop — top left */}
         <g transform="translate(27, 23)">
@@ -379,7 +374,7 @@ export default function OnboardingPage() {
           padding: 'var(--safe-top, 44px) 1.5rem 0'
         }}
       >
-        <img src="/app-icon.png" alt="Perkfinity" width={36} height={36} style={{ borderRadius: '10px' }} />
+        <img src="/icon-transparent.png" alt="Perkfinity" width={36} height={36} style={{ objectFit: 'contain' }} />
         
         {/* Step dots */}
         <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>

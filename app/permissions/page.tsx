@@ -32,21 +32,47 @@ export default function PermissionsPage() {
   const [loading, setLoading] = useState(false);
   const router = useRouter();
 
-  // Reusable function to check current iOS permission states
+  const isLocationDisabledErr = (err: any) =>
+    err?.code === 'OS-PLUG-GLOC-0007' || /location.*not enabled|location.*disabled/i.test(err?.message || '');
+
+  // Reusable function to check current permission states independently
   const checkPermissions = async () => {
     try {
       const { Capacitor } = await import('@capacitor/core');
-      if (Capacitor.isNativePlatform()) {
+      if (!Capacitor.isNativePlatform()) {
+        setGeoState('prompt');
+        setPushState('prompt');
+        return;
+      }
+
+      const isAndroid = Capacitor.getPlatform() === 'android';
+
+      try {
         const { Geolocation } = await import('@capacitor/geolocation');
         const locStatus = await Geolocation.checkPermissions();
-        if (locStatus.location === 'granted' || locStatus.coarseLocation === 'granted') {
-          setGeoState('granted');
-        } else if (locStatus.location === 'denied' || locStatus.coarseLocation === 'denied') {
-          setGeoState('denied');
+        if (isAndroid) {
+          if (locStatus.coarseLocation === 'granted') {
+            setGeoState('granted');
+          } else if (locStatus.coarseLocation === 'denied') {
+            setGeoState('denied');
+          } else {
+            setGeoState('prompt');
+          }
         } else {
-          setGeoState('prompt');
+          if (locStatus.location === 'granted' || locStatus.coarseLocation === 'granted') {
+            setGeoState('granted');
+          } else if (locStatus.location === 'denied' || locStatus.coarseLocation === 'denied') {
+            setGeoState('denied');
+          } else {
+            setGeoState('prompt');
+          }
         }
+      } catch (locErr) {
+        console.error('[Permissions] Location check failed:', locErr);
+        setGeoState(isLocationDisabledErr(locErr) ? 'denied' : 'prompt');
+      }
 
+      try {
         const { FirebaseMessaging } = await import('@capacitor-firebase/messaging');
         const pushStatus = await FirebaseMessaging.checkPermissions();
         if (pushStatus.receive === 'granted') {
@@ -56,8 +82,8 @@ export default function PermissionsPage() {
         } else {
           setPushState('prompt');
         }
-      } else {
-        setGeoState('prompt');
+      } catch (pushErr) {
+        console.error('[Permissions] Push check failed:', pushErr);
         setPushState('prompt');
       }
     } catch (err) {
@@ -102,12 +128,20 @@ export default function PermissionsPage() {
       const { Capacitor } = await import('@capacitor/core');
       if (Capacitor.isNativePlatform()) {
         const { Geolocation } = await import('@capacitor/geolocation');
-        const result = await Geolocation.requestPermissions();
-        const granted = result.location === 'granted' || result.coarseLocation === 'granted';
+        const isAndroid = Capacitor.getPlatform() === 'android';
+        const result = isAndroid
+          ? await Geolocation.requestPermissions({ permissions: ['coarseLocation'] })
+          : await Geolocation.requestPermissions();
+        const granted = isAndroid
+          ? result.coarseLocation === 'granted'
+          : result.location === 'granted' || result.coarseLocation === 'granted';
         setGeoState(granted ? 'granted' : 'denied');
       }
     } catch (err) {
       console.error('[Permissions] Location request failed:', err);
+      if (isLocationDisabledErr(err)) {
+        alert('Location Services are turned off on your device. Please turn on Location in your phone settings and try again.');
+      }
       setGeoState('denied');
     }
   };

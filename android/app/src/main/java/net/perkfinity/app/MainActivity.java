@@ -1,6 +1,7 @@
 package net.perkfinity.app;
 
 import android.Manifest;
+import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -15,6 +16,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(AndroidCameraPermissionPlugin.class);
+        registerPlugin(PlayAgeSignalsPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Enable Android Autofill Framework (API 26+) on the Capacitor WebView.
@@ -27,11 +29,12 @@ public class MainActivity extends BridgeActivity {
             );
         }
 
-        // Allow HTTP API calls from the HTTPS WebView context.
-        // In production all API calls go to HTTPS so this is a no-op there.
-        // Required in dev where the local backend runs on http://192.168.x.x:3001.
-        getBridge().getWebView().getSettings()
-            .setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        // Allow HTTP API calls ONLY in debug builds (for local Wi-Fi dev backend);
+        // keep release builds strictly HTTPS-only.
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            getBridge().getWebView().getSettings()
+                .setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        }
 
         // Ensure video elements playing camera stream do not require synchronous user gestures.
         getBridge().getWebView().getSettings()

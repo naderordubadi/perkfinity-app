@@ -1,21 +1,44 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# =============================================================================
+# Perkfinity Consumer App (v3.3 / Capacitor 8 + Next.js + Firebase)
+# Targeted ProGuard / R8 Keep Rules for Android Release Shrinking
+# Target: Maximize R8 DEX shrinking (>=25% coverage / <10 MB) without breaking native bridges
+# =============================================================================
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Preserve source files and line numbers for Play Console Crashlytics / stack traces
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile
+-keepattributes *Annotation*,Signature,InnerClasses,EnclosingMethod
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# 1. App Custom Native Plugins & Entry Activity
+-keep class net.perkfinity.app.*Plugin { *; }
+-keep class net.perkfinity.app.MainActivity { *; }
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# 2. Capacitor Core & WebView JS Bridge (@PluginMethod / @JavascriptInterface)
+-keep class * extends com.getcapacitor.Plugin {
+    @com.getcapacitor.annotation.PluginMethod <methods>;
+}
+-keepclassmembers class * {
+    @com.getcapacitor.annotation.PluginMethod <methods>;
+    @com.getcapacitor.PluginMethod <methods>;
+}
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-dontwarn com.getcapacitor.**
+
+# 3. Capacitor Plugin Bridges Without Upstream Consumer Rules
+# (Play Services, Firebase, AndroidX Credentials, Play Age Signals, and SocialLogin ship their own AAR rules)
+-keep class io.capawesome.capacitorjs.plugins.** { *; }
+-keep class ee.forgr.autofill_password.** { *; }
+-keep class com.capacitorjs.plugins.** { *; }
+-keep class io.ionic.libs.iongeolocationlib.** { *; }
+-dontwarn io.ionic.libs.**
+
+# 4. Kotlin Coroutines & Gson Serialization Models
+-keepclassmembers class * {
+    @com.google.gson.annotations.SerializedName <fields>;
+}
+-keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
+-keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+-dontwarn kotlinx.coroutines.**
+-dontwarn org.slf4j.**
